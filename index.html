@@ -368,13 +368,10 @@
     }
 
     function loadStore() {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) return JSON.parse(raw);
-      } catch {}
-      return {
+      const defaults = {
         theme: 'light',
         filterType: 'all', // 'all' | 'obj' | 'subj'
+        skipMastered: true,
         shuffleQ: false,
         shuffleOpt: false,
         records: {}, // qId -> { correct: bool, attempts: num, lastAt: ts }
@@ -382,6 +379,15 @@
         bookmarks: [], // qId[]
         subjNotes: {}, // qId -> string
       };
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) return { ...defaults, ...JSON.parse(raw) };
+      } catch {}
+      return defaults;
+    }
+
+    function isMastered(qId) {
+      return !!store.records[qId]?.correct;
     }
 
     let store = loadStore();
@@ -528,10 +534,8 @@
       if (!isCorrect) {
         if (!store.wrongIds.includes(qId)) store.wrongIds.push(qId);
       } else {
-        // If answered right in wrong-book mode, remove from wrongIds
-        if (session && session.sourceKey === 'wrong') {
-          store.wrongIds = store.wrongIds.filter((id) => id !== qId);
-        }
+        // Answered correctly -> mastered, remove from wrongIds
+        store.wrongIds = store.wrongIds.filter((id) => id !== qId);
       }
       saveStore();
     }
@@ -550,25 +554,38 @@
       const totalDone = Object.keys(store.records).length;
       const totalCorrect = Object.values(store.records).filter((r) => r.correct).length;
       const acc = totalDone ? Math.round((totalCorrect / totalDone) * 100) : 0;
+      const allObjQs = ALL_QUESTIONS.filter((q) => q.type !== '主观题');
+      const remainObjCnt = allObjQs.filter((q) => !isMastered(q.id)).length;
 
       const chaptersHtml = DATA.chapters.map((ch) => {
         const objCnt = ch.questions.filter((q) => q.type !== '主观题').length;
         const subjCnt = ch.questions.length - objCnt;
-        const doneCnt = ch.questions.filter((q) => store.records[q.id]).length;
-        const rightCnt = ch.questions.filter((q) => store.records[q.id]?.correct).length;
-        const pct = Math.round((doneCnt / ch.questions.length) * 100);
+        const rightCnt = ch.questions.filter((q) => isMastered(q.id)).length;
+        const filteredQs = filterQuestions(ch.questions.map((q) => Q_MAP.get(q.id)));
+        const remainCnt = filteredQs.filter((q) => !isMastered(q.id)).length;
+        const pct = Math.round((rightCnt / ch.questions.length) * 100);
+
+        let practiceLabel = `▶ 刷题模式 (${filteredQs.length}题)`;
+        if (store.skipMastered) {
+          if (filteredQs.length === 0) practiceLabel = '▶ 刷题模式 (0题)';
+          else if (remainCnt === 0) practiceLabel = '🎉 已全部掌握 · 重刷';
+          else if (remainCnt < filteredQs.length) practiceLabel = `▶ 继续刷题 (剩 ${remainCnt} 题)`;
+          else practiceLabel = `▶ 开始刷题 (${remainCnt} 题)`;
+        }
+
         return `
           <div class="chapter-card">
             <div class="chapter-head">
               <div>
                 <div class="chapter-name">${escapeHtml(ch.title)}</div>
-                <div class="chapter-meta">共 ${ch.questions.length} 题（客观 ${objCnt} · 主观 ${subjCnt}）｜已刷 ${doneCnt}/${ch.questions.length} · 答对 ${rightCnt}</div>
+                <div class="chapter-meta">共 ${ch.questions.length} 题（客观 ${objCnt} · 主观 ${subjCnt}）｜已掌握 ${rightCnt}/${ch.questions.length}</div>
               </div>
             </div>
             <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
             <div class="chapter-btns">
-              <button class="btn btn-primary btn-sm" data-act="start-ch" data-ch="${ch.id}" data-mode="practice">▶ 刷题模式</button>
+              <button class="btn ${remainCnt === 0 && store.skipMastered && filteredQs.length > 0 ? 'btn-success' : 'btn-primary'} btn-sm" data-act="start-ch" data-ch="${ch.id}" data-mode="practice">${practiceLabel}</button>
               <button class="btn btn-soft btn-sm" data-act="start-ch" data-ch="${ch.id}" data-mode="exam">📝 模拟考</button>
+              ${rightCnt > 0 ? `<button class="btn btn-outline btn-sm" data-act="reset-ch" data-ch="${ch.id}">↺ 重置本章</button>` : ''}
             </div>
           </div>
         `;
@@ -587,7 +604,7 @@
 
         <div class="container">
           <div class="stats-grid">
-            <div class="stat-card"><div class="stat-val">${totalDone}/${ALL_QUESTIONS.length}</div><div class="stat-label">已刷题数</div></div>
+            <div class="stat-card"><div class="stat-val" style="color:var(--success)">${totalCorrect}/${ALL_QUESTIONS.length}</div><div class="stat-label">已掌握</div></div>
             <div class="stat-card"><div class="stat-val">${acc}%</div><div class="stat-label">正确率</div></div>
             <div class="stat-card"><div class="stat-val" style="color:var(--danger)">${store.wrongIds.length}</div><div class="stat-label">错题本</div></div>
             <div class="stat-card"><div class="stat-val" style="color:var(--warn)">${store.bookmarks.length}</div><div class="stat-label">收藏夹</div></div>
@@ -603,6 +620,7 @@
               </div>
             </div>
             <div class="panel-row">
+              <label class="toggle-label"><input type="checkbox" id="chk-skip-mastered" ${store.skipMastered ? 'checked' : ''} /> 跳过已答对（已掌握）</label>
               <label class="toggle-label"><input type="checkbox" id="chk-shuf-q" ${store.shuffleQ ? 'checked' : ''} /> 随机打乱题序</label>
               <label class="toggle-label"><input type="checkbox" id="chk-shuf-opt" ${store.shuffleOpt ? 'checked' : ''} /> 随机打乱选项</label>
             </div>
@@ -619,7 +637,7 @@
             </button>
             <button class="quick-card" id="btn-all-obj">
               <div class="quick-title">🎲 全书客观题</div>
-              <div class="quick-sub">6章共 95 道自动判分题</div>
+              <div class="quick-sub">${store.skipMastered ? (remainObjCnt ? `还剩 ${remainObjCnt}/${allObjQs.length} 题未掌握` : `🎉 ${allObjQs.length} 题已全部掌握`) : `6章共 ${allObjQs.length} 道自动判分题`}</div>
             </button>
           </div>
 
@@ -926,14 +944,37 @@
         document.querySelectorAll('[data-filter]').forEach((b) => {
           b.onclick = () => { store.filterType = b.dataset.filter; saveStore(); render(); };
         });
+        document.getElementById('chk-skip-mastered').onchange = (e) => { store.skipMastered = e.target.checked; saveStore(); render(); };
         document.getElementById('chk-shuf-q').onchange = (e) => { store.shuffleQ = e.target.checked; saveStore(); };
         document.getElementById('chk-shuf-opt').onchange = (e) => { store.shuffleOpt = e.target.checked; saveStore(); };
 
         document.querySelectorAll('[data-act="start-ch"]').forEach((btn) => {
           btn.onclick = () => {
             const ch = DATA.chapters.find((c) => c.id === btn.dataset.ch);
-            const qs = filterQuestions(ch.questions.map((q) => Q_MAP.get(q.id)));
-            startQuiz({ title: ch.title, questions: qs, mode: btn.dataset.mode, sourceKey: ch.id });
+            const allQs = filterQuestions(ch.questions.map((q) => Q_MAP.get(q.id)));
+            const mode = btn.dataset.mode;
+            let qs = allQs;
+            if (mode === 'practice' && store.skipMastered) {
+              const remain = allQs.filter((q) => !isMastered(q.id));
+              if (remain.length > 0) {
+                qs = remain;
+              } else if (allQs.length > 0) {
+                if (!confirm('本章当前筛选题型你已全部答对掌握！是否重新刷一遍全部题目？')) return;
+                qs = allQs;
+              }
+            }
+            startQuiz({ title: ch.title, questions: qs, mode, sourceKey: ch.id });
+          };
+        });
+        document.querySelectorAll('[data-act="reset-ch"]').forEach((btn) => {
+          btn.onclick = () => {
+            const ch = DATA.chapters.find((c) => c.id === btn.dataset.ch);
+            if (!confirm(`确定重置「${ch.title}」的刷题记录吗？重置后本章所有题目会重新出现。`)) return;
+            const ids = new Set(ch.questions.map((q) => q.id));
+            for (const id of ids) delete store.records[id];
+            store.wrongIds = store.wrongIds.filter((id) => !ids.has(id));
+            saveStore();
+            render();
           };
         });
         document.getElementById('btn-wrong-book').onclick = () => {
@@ -947,7 +988,16 @@
           startQuiz({ title: '⭐ 我的收藏夹', questions: qs, mode: 'practice', sourceKey: 'bookmarks' });
         };
         document.getElementById('btn-all-obj').onclick = () => {
-          const qs = ALL_QUESTIONS.filter((q) => q.type !== '主观题');
+          const allQs = ALL_QUESTIONS.filter((q) => q.type !== '主观题');
+          let qs = allQs;
+          if (store.skipMastered) {
+            const remain = allQs.filter((q) => !isMastered(q.id));
+            if (remain.length > 0) {
+              qs = remain;
+            } else {
+              if (!confirm('全书 95 道客观题你已全部答对掌握！是否重新刷一遍？')) return;
+            }
+          }
           startQuiz({ title: '🎲 全书客观题练习', questions: qs, mode: 'practice', sourceKey: 'all_obj' });
         };
       } else if (view === 'quiz') {
