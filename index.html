@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
   <title>半导体物理 · 章节刷题</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>" />
   <style>
     :root {
       --bg: #f5f7fb;
@@ -284,7 +285,7 @@
 
     /* Subjective */
     .subj-note {
-      width: 100%; min-height: 90px; padding: 12px; border-radius: 10px;
+      width: 100%; min-height: 82px; padding: 11px 12px; border-radius: 10px;
       border: 1.5px solid var(--border); background: var(--bg); color: var(--text);
       font: inherit; font-size: 14px; resize: vertical; margin-bottom: 12px;
     }
@@ -292,6 +293,137 @@
       font-size: 13px; color: var(--text-muted);
       background: var(--surface-2); padding: 10px 12px; border-radius: 10px;
       margin-bottom: 12px;
+    }
+    .subj-work-box {
+      border: 1px solid var(--border); background: var(--surface-2);
+      border-radius: 12px; padding: 12px; margin-bottom: 12px;
+    }
+    .subj-toolbar {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    }
+    .subj-hint {
+      font-size: 11.5px; color: var(--text-muted); margin-top: 7px;
+    }
+    .subj-img-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 10px; margin-top: 12px;
+    }
+    .subj-img-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 10px; overflow: hidden; display: flex; flex-direction: column;
+    }
+    .subj-img-thumb-wrap {
+      position: relative; background: #fff; aspect-ratio: 4 / 3;
+      display: flex; align-items: center; justify-content: center;
+      overflow: hidden; cursor: zoom-in;
+    }
+    .subj-img-thumb {
+      width: 100%; height: 100%; object-fit: contain; display: block; background: #fff;
+    }
+    .subj-img-tag {
+      position: absolute; top: 5px; left: 5px;
+      background: rgba(15, 23, 42, 0.72); color: #fff;
+      font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 6px;
+    }
+    .subj-img-actions {
+      display: grid; grid-template-columns: repeat(4, 1fr);
+      border-top: 1px solid var(--border); background: var(--surface);
+    }
+    .subj-img-btn {
+      padding: 6px 2px; font-size: 11.5px; font-weight: 600;
+      color: var(--text-muted); text-align: center;
+      border-right: 1px solid var(--border); transition: background 0.12s;
+    }
+    .subj-img-btn:last-child { border-right: none; }
+    .subj-img-btn:hover { background: var(--surface-2); color: var(--text); }
+    .subj-img-btn.danger:hover { background: var(--danger-soft); color: var(--danger); }
+
+    /* Reference Answer */
+    .ref-wrap { margin-bottom: 12px; }
+    .ref-toggle-btn {
+      width: 100%; justify-content: space-between;
+      padding: 10px 14px; border-radius: 11px;
+      border: 1.5px dashed var(--primary); background: var(--primary-soft);
+      color: var(--primary); font-size: 14px; font-weight: 700;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .ref-box {
+      margin-top: 8px; padding: 14px 15px; border-radius: 12px;
+      border: 1px solid var(--border); background: var(--surface-2);
+      font-size: 14px; line-height: 1.75;
+    }
+    .ref-section-title {
+      font-size: 13px; font-weight: 800; color: var(--primary);
+      margin: 0 0 6px; display: flex; align-items: center; gap: 5px;
+    }
+    .ref-points {
+      margin: 0 0 12px; padding-left: 18px;
+    }
+    .ref-points li { margin-bottom: 4px; }
+    .ref-solution {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 10px; padding: 12px 13px; word-break: break-word;
+    }
+    .ref-svg-wrap {
+      margin: 10px 0 12px; background: #fff; border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px; text-align: center; overflow-x: auto;
+    }
+    .ref-svg-wrap svg { max-width: 100%; height: auto; display: inline-block; }
+
+    /* Drawing Pad Modal */
+    .draw-backdrop {
+      position: fixed; inset: 0; z-index: 70;
+      background: rgba(15, 23, 42, 0.72);
+      display: flex; align-items: center; justify-content: center; padding: 10px;
+    }
+    .draw-sheet {
+      width: 100%; max-width: 920px; max-height: 94vh;
+      background: var(--surface); border-radius: 16px;
+      display: flex; flex-direction: column; overflow: hidden;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+    }
+    .draw-head {
+      padding: 10px 14px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    }
+    .draw-q-preview {
+      padding: 7px 14px; font-size: 12.5px; color: var(--text-muted);
+      background: var(--surface-2); border-bottom: 1px solid var(--border);
+      max-height: 64px; overflow-y: auto; line-height: 1.45;
+    }
+    .draw-toolbar {
+      padding: 8px 12px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+      background: var(--surface);
+    }
+    .draw-tool-btn {
+      padding: 5px 10px; border-radius: 8px; font-size: 12.5px; font-weight: 600;
+      border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+    }
+    .draw-tool-btn.active {
+      background: var(--primary); color: #fff; border-color: var(--primary);
+    }
+    .draw-color-dot {
+      width: 24px; height: 24px; border-radius: 50%;
+      border: 2px solid var(--border); padding: 0; flex-shrink: 0;
+    }
+    .draw-color-dot.active {
+      box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--primary);
+    }
+    .draw-canvas-wrap {
+      flex: 1; min-height: 300px; max-height: 62vh;
+      background: #e2e8f0; padding: 8px;
+      display: flex; align-items: center; justify-content: center; overflow: hidden;
+    }
+    .draw-canvas {
+      width: 100%; height: 100%; max-width: 100%; max-height: 100%;
+      background: #ffffff; border-radius: 8px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.12);
+      touch-action: none; cursor: crosshair; display: block;
+    }
+    .draw-foot {
+      padding: 10px 14px; border-top: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
     }
 
     /* Feedback box */
@@ -429,6 +561,8 @@
         bookmarkOps: {}, // qId -> { starred: bool, at: ts }
         subjNotes: {}, // qId -> string
         noteUpdatedAt: {}, // qId -> ts
+        subjImgMeta: {}, // imgId -> { id, qId, addedAt, updatedAt, kind, gistFile }
+        subjImgDeleted: {}, // imgId -> ts
         deletedAt: {}, // qId -> ts (per-question reset)
         clearedAt: 0, // ts (full reset)
       };
@@ -473,6 +607,349 @@
     let syncState = { status: 'idle', msg: '', lastSyncAt: 0, dirty: false, inFlight: false };
     let syncTimer = null;
 
+    // IndexedDB for local large image storage (photos & handwritten drawings)
+    const MEDIA_DB_NAME = 'semi_physics_quiz_media_v1';
+    const MEDIA_STORE_NAME = 'images';
+    const mediaCache = new Map(); // imgId -> { id, dataUrl, updatedAt }
+    let mediaDbPromise = null;
+
+    function openMediaDb() {
+      if (mediaDbPromise) return mediaDbPromise;
+      if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+      mediaDbPromise = new Promise((resolve) => {
+        try {
+          const req = indexedDB.open(MEDIA_DB_NAME, 1);
+          req.onupgradeneeded = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains(MEDIA_STORE_NAME)) {
+              db.createObjectStore(MEDIA_STORE_NAME, { keyPath: 'id' });
+            }
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => resolve(null);
+        } catch {
+          resolve(null);
+        }
+      });
+      return mediaDbPromise;
+    }
+
+    const MediaDB = {
+      async get(id) {
+        if (mediaCache.has(id)) return mediaCache.get(id);
+        const db = await openMediaDb();
+        if (!db) return null;
+        return new Promise((resolve) => {
+          try {
+            const tx = db.transaction(MEDIA_STORE_NAME, 'readonly');
+            const req = tx.objectStore(MEDIA_STORE_NAME).get(id);
+            req.onsuccess = () => {
+              const rec = req.result || null;
+              if (rec) mediaCache.set(id, rec);
+              resolve(rec);
+            };
+            req.onerror = () => resolve(null);
+          } catch {
+            resolve(null);
+          }
+        });
+      },
+      async put(rec) {
+        mediaCache.set(rec.id, rec);
+        const db = await openMediaDb();
+        if (!db) return;
+        return new Promise((resolve) => {
+          try {
+            const tx = db.transaction(MEDIA_STORE_NAME, 'readwrite');
+            tx.objectStore(MEDIA_STORE_NAME).put(rec);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => resolve();
+          } catch {
+            resolve();
+          }
+        });
+      },
+      async del(id) {
+        mediaCache.delete(id);
+        const db = await openMediaDb();
+        if (!db) return;
+        return new Promise((resolve) => {
+          try {
+            const tx = db.transaction(MEDIA_STORE_NAME, 'readwrite');
+            tx.objectStore(MEDIA_STORE_NAME).delete(id);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => resolve();
+          } catch {
+            resolve();
+          }
+        });
+      },
+      async clear() {
+        mediaCache.clear();
+        const db = await openMediaDb();
+        if (!db) return;
+        return new Promise((resolve) => {
+          try {
+            const tx = db.transaction(MEDIA_STORE_NAME, 'readwrite');
+            tx.objectStore(MEDIA_STORE_NAME).clear();
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => resolve();
+          } catch {
+            resolve();
+          }
+        });
+      },
+    };
+
+    function getQuestionImagesMeta(qId) {
+      return Object.values(store.subjImgMeta || {})
+        .filter((m) => m && m.qId === qId)
+        .sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
+    }
+
+    function genImgId() {
+      return `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+    }
+
+    function compressDataUrlToJpeg(imgEl, maxDim = 1280) {
+      const w0 = imgEl.naturalWidth || imgEl.width || 1;
+      const h0 = imgEl.naturalHeight || imgEl.height || 1;
+      const scale = Math.min(1, maxDim / Math.max(w0, h0));
+      const w = Math.max(1, Math.round(w0 * scale));
+      const h = Math.max(1, Math.round(h0 * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(imgEl, 0, 0, w, h);
+      let out = canvas.toDataURL('image/jpeg', 0.74);
+      if (out.length > 220000) {
+        out = canvas.toDataURL('image/jpeg', 0.58);
+      }
+      return out;
+    }
+
+    function compressImageFile(file) {
+      return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          try {
+            const dataUrl = compressDataUrlToJpeg(img, 1280);
+            URL.revokeObjectURL(url);
+            resolve(dataUrl);
+          } catch (e) {
+            URL.revokeObjectURL(url);
+            reject(e);
+          }
+        };
+        img.onerror = (e) => {
+          URL.revokeObjectURL(url);
+          reject(e);
+        };
+        img.src = url;
+      });
+    }
+
+    function rotateDataUrl90(dataUrl) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          canvas.width = img.naturalHeight;
+          canvas.height = img.naturalWidth;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.translate(canvas.width / 2, canvas.height / 2);
+          ctx.rotate(Math.PI / 2);
+          ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
+          let out = canvas.toDataURL('image/jpeg', 0.8);
+          if (out.length > 220000) out = canvas.toDataURL('image/jpeg', 0.64);
+          resolve(out);
+        };
+        img.onerror = reject;
+        img.src = dataUrl;
+      });
+    }
+
+    async function addSubjImage(qId, dataUrl, kind = 'photo') {
+      const id = genImgId();
+      const now = Date.now();
+      const gistFile = `subj_${id}.b64`;
+      if (!store.subjImgMeta) store.subjImgMeta = {};
+      store.subjImgMeta[id] = { id, qId, addedAt: now, updatedAt: now, kind, gistFile };
+      await MediaDB.put({ id, dataUrl, updatedAt: now });
+      saveStore({ sync: true });
+      refreshSubjGalleryInPlace(qId);
+    }
+
+    async function rotateSubjImage(imgId) {
+      const meta = store.subjImgMeta?.[imgId];
+      if (!meta) return;
+      const rec = await MediaDB.get(imgId);
+      if (!rec?.dataUrl) {
+        showToast('图片仍在加载中，请稍后再试');
+        return;
+      }
+      const rotated = await rotateDataUrl90(rec.dataUrl);
+      const now = Date.now();
+      meta.updatedAt = now;
+      await MediaDB.put({ id: imgId, dataUrl: rotated, updatedAt: now });
+      saveStore({ sync: true });
+      refreshSubjGalleryInPlace(meta.qId);
+      showToast('↻ 已旋转 90° 并保存', 1800);
+    }
+
+    async function deleteSubjImage(imgId) {
+      const meta = store.subjImgMeta?.[imgId];
+      if (!meta) return;
+      if (!confirm('确定删除这张作答图吗？')) return;
+      const qId = meta.qId;
+      delete store.subjImgMeta[imgId];
+      if (!store.subjImgDeleted) store.subjImgDeleted = {};
+      store.subjImgDeleted[imgId] = Date.now();
+      await MediaDB.del(imgId);
+      saveStore({ sync: true });
+      refreshSubjGalleryInPlace(qId);
+      showToast('🗑 已删除作答图', 1800);
+    }
+
+    function dataUrlToPngBlob(dataUrl) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => {
+          const c = document.createElement('canvas');
+          c.width = img.naturalWidth;
+          c.height = img.naturalHeight;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, c.width, c.height);
+          ctx.drawImage(img, 0, 0);
+          c.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('toBlob failed'))), 'image/png');
+        };
+        img.onerror = reject;
+        img.src = dataUrl;
+      });
+    }
+
+    async function copySubjImage(imgId) {
+      const rec = await MediaDB.get(imgId);
+      if (!rec?.dataUrl) { showToast('图片尚未加载完成'); return; }
+      try {
+        if (navigator.clipboard && window.ClipboardItem) {
+          const blob = await dataUrlToPngBlob(rec.dataUrl);
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+          showToast('✅ 图片已复制！去 Gemini 对话框直接粘贴即可', 3000);
+          return;
+        }
+      } catch {}
+      downloadSubjImage(imgId);
+      showToast('当前浏览器不支持直接复制图片，已自动为你保存原图', 3200);
+    }
+
+    async function downloadSubjImage(imgId) {
+      const meta = store.subjImgMeta?.[imgId];
+      const rec = await MediaDB.get(imgId);
+      if (!rec?.dataUrl) { showToast('图片尚未加载完成'); return; }
+      const a = document.createElement('a');
+      a.href = rec.dataUrl;
+      a.download = `半导体作答_${meta?.qId || imgId}.jpg`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }
+
+    function buildGeminiPrompt(q) {
+      const cleanBody = (q.plainQuestion || q.body || '')
+        .replace(/!\[图片\]\([^)]+\)/g, '[见原题图]')
+        .replace(/_\(([^)]+)\)/g, '_$1')
+        .replace(/\^\(([^)]+)\)/g, '^$1')
+        .trim();
+      const note = (store.subjNotes?.[q.id] || '').trim();
+      const lines = [
+        '请作为《半导体物理》助教，帮我批改下面这道主观题。结合我发送的手写/画图作答照片，请告诉我：',
+        '1. 哪些步骤或图画得正确；',
+        '2. 哪里有错误、遗漏或表述不够严谨的地方（给出具体改正方法）；',
+        '3. 给出卷面得分预估与核心记忆要点。',
+        '',
+        `【所属章节】${q.chTitle || ''}${q.lessonTitle ? ` · ${q.lessonTitle}` : ''}`,
+        '【题目】',
+        cleanBody || '（题目见原题 PPT 图，请结合我上传的题目图与作答图批改）',
+      ];
+      if (note) {
+        lines.push('', '【我的文字思路】', note);
+      }
+      return lines.join('\n');
+    }
+
+    function renderSubjGalleryHtml(qId) {
+      const metas = getQuestionImagesMeta(qId);
+      if (!metas.length) return '';
+      const cards = metas.map((m) => {
+        const rec = mediaCache.get(m.id);
+        const tag = m.kind === 'draw' ? '✏️ 画板' : '📷 拍照';
+        const thumbHtml = rec?.dataUrl
+          ? `<img class="subj-img-thumb" src="${rec.dataUrl}" alt="我的作答图" onclick="window.__openLightboxUrl('${m.id}')" />`
+          : `<div style="font-size:12px;color:var(--text-muted);padding:12px;text-align:center;">☁️ 加载中...</div>`;
+        return `
+          <div class="subj-img-card" data-img-id="${escapeHtml(m.id)}">
+            <div class="subj-img-thumb-wrap">
+              ${thumbHtml}
+              <span class="subj-img-tag">${tag}</span>
+            </div>
+            <div class="subj-img-actions">
+              <button class="subj-img-btn" data-img-act="rotate" data-img-id="${escapeHtml(m.id)}" title="顺时针旋转90°">↻ 旋转</button>
+              <button class="subj-img-btn" data-img-act="copy" data-img-id="${escapeHtml(m.id)}" title="复制图片贴到Gemini">📋 复制</button>
+              <button class="subj-img-btn" data-img-act="save" data-img-id="${escapeHtml(m.id)}" title="保存到本地">⬇️ 存图</button>
+              <button class="subj-img-btn danger" data-img-act="del" data-img-id="${escapeHtml(m.id)}" title="删除">🗑 删</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+      return `<div class="subj-img-grid">${cards}</div>`;
+    }
+
+    function bindSubjGalleryEvents(container) {
+      if (!container) return;
+      container.querySelectorAll('[data-img-act]').forEach((btn) => {
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          const act = btn.dataset.imgAct;
+          const id = btn.dataset.imgId;
+          if (act === 'rotate') rotateSubjImage(id);
+          else if (act === 'copy') copySubjImage(id);
+          else if (act === 'save') downloadSubjImage(id);
+          else if (act === 'del') deleteSubjImage(id);
+        };
+      });
+    }
+
+    function refreshSubjGalleryInPlace(qId) {
+      if (view !== 'quiz' || !session) return;
+      const curQ = session.questions[session.idx];
+      if (!curQ || curQ.id !== qId) return;
+      const wrap = document.getElementById('subj-gallery-wrap');
+      if (!wrap) return;
+      wrap.innerHTML = renderSubjGalleryHtml(qId);
+      bindSubjGalleryEvents(wrap);
+    }
+
+    async function ensureQuestionImagesLoaded(qId) {
+      const metas = getQuestionImagesMeta(qId);
+      if (!metas.length) return;
+      let loadedAny = false;
+      for (const m of metas) {
+        if (!mediaCache.has(m.id)) {
+          const rec = await MediaDB.get(m.id);
+          if (rec) loadedAny = true;
+        }
+      }
+      if (loadedAny) refreshSubjGalleryInPlace(qId);
+    }
+
     function showToast(msg, ms = 3000) {
       let el = document.getElementById('toast-banner');
       if (!el) {
@@ -509,7 +986,7 @@
 
     function getSyncPayload(s) {
       return {
-        version: 1,
+        version: 2,
         updatedAt: Date.now(),
         records: s.records || {},
         wrongIds: s.wrongIds || [],
@@ -517,6 +994,8 @@
         bookmarkOps: s.bookmarkOps || {},
         subjNotes: s.subjNotes || {},
         noteUpdatedAt: s.noteUpdatedAt || {},
+        subjImgMeta: s.subjImgMeta || {},
+        subjImgDeleted: s.subjImgDeleted || {},
         deletedAt: s.deletedAt || {},
         clearedAt: s.clearedAt || 0,
       };
@@ -616,6 +1095,43 @@
         }
       }
 
+      // Merge subjective uploaded/drawn image metadata
+      const subjImgDeleted = {};
+      const allImgDelKeys = new Set([
+        ...Object.keys(local.subjImgDeleted || {}),
+        ...Object.keys(remote.subjImgDeleted || {}),
+      ]);
+      for (const id of allImgDelKeys) {
+        const t = Math.max(Number(local.subjImgDeleted?.[id] || 0), Number(remote.subjImgDeleted?.[id] || 0));
+        if (t > maxCleared) subjImgDeleted[id] = t;
+      }
+
+      const subjImgMeta = {};
+      const allImgKeys = new Set([
+        ...Object.keys(local.subjImgMeta || {}),
+        ...Object.keys(remote.subjImgMeta || {}),
+      ]);
+      for (const id of allImgKeys) {
+        const lm = local.subjImgMeta?.[id];
+        const rm = remote.subjImgMeta?.[id];
+        const lt = Number(lm?.updatedAt || lm?.addedAt || 0);
+        const rt = Number(rm?.updatedAt || rm?.addedAt || 0);
+        const pick = rt > lt ? rm : lm;
+        if (!pick) continue;
+        const cut = Math.max(maxCleared, Number(subjImgDeleted[id] || 0));
+        const pickAt = Math.max(Number(pick.addedAt || 0), Number(pick.updatedAt || 0));
+        if (pickAt > cut) {
+          subjImgMeta[id] = {
+            id: pick.id || id,
+            qId: pick.qId,
+            addedAt: Math.min(Number(lm?.addedAt || Infinity), Number(rm?.addedAt || Infinity)),
+            updatedAt: Math.max(lt, rt),
+            kind: pick.kind || 'photo',
+            gistFile: pick.gistFile || `subj_${id}.b64`,
+          };
+        }
+      }
+
       return {
         ...local,
         records,
@@ -624,6 +1140,8 @@
         bookmarkOps,
         subjNotes,
         noteUpdatedAt,
+        subjImgMeta,
+        subjImgDeleted,
         deletedAt,
         clearedAt: maxCleared,
       };
@@ -635,6 +1153,8 @@
         wrongIds: [...(s.wrongIds || [])].sort(),
         bookmarks: [...(s.bookmarks || [])].sort(),
         subjNotes: s.subjNotes || {},
+        subjImgMeta: s.subjImgMeta || {},
+        subjImgDeleted: s.subjImgDeleted || {},
         deletedAt: s.deletedAt || {},
         clearedAt: s.clearedAt || 0,
       });
@@ -665,7 +1185,8 @@
           throw new Error(getRes.status === 401 || getRes.status === 403 ? '密钥无效或缺少 gist 权限' : getRes.status === 404 ? '未找到对应的 Gist 存档' : `HTTP ${getRes.status}`);
         }
         const gistJson = await getRes.json();
-        const fileObj = gistJson?.files?.[GIST_FILENAME] || Object.values(gistJson?.files || {})[0];
+        const gistFiles = gistJson?.files || {};
+        const fileObj = gistFiles[GIST_FILENAME] || Object.values(gistFiles)[0];
         let remoteData = null;
         if (fileObj?.content) {
           try { remoteData = JSON.parse(fileObj.content); } catch {}
@@ -676,14 +1197,66 @@
         const merged = mergeProgress(store, remoteData);
         const mergedFp = progressFingerprint(merged);
 
+        // Sync binary image files (subj_<id>.b64) with Gist + IndexedDB
+        const patchFiles = {};
+        let pulledNewImgForCurrent = false;
+        const curQId = view === 'quiz' && session ? session.questions[session.idx]?.id : '';
+
+        // 1a. Pull missing/newer images from Gist; queue local-only/newer images for push
+        for (const [imgId, meta] of Object.entries(merged.subjImgMeta || {})) {
+          const fname = meta.gistFile || `subj_${imgId}.b64`;
+          const remoteFile = gistFiles[fname];
+          const remoteMeta = remoteData?.subjImgMeta?.[imgId];
+          const remoteMetaTs = Number(remoteMeta?.updatedAt || remoteMeta?.addedAt || 0);
+          const localRec = await MediaDB.get(imgId);
+          const localTs = Number(localRec?.updatedAt || 0);
+
+          if ((!localRec || remoteMetaTs > localTs) && remoteFile) {
+            let content = '';
+            if (!remoteFile.truncated && remoteFile.content) {
+              content = remoteFile.content;
+            } else if (remoteFile.raw_url) {
+              try {
+                const rawRes = await fetch(remoteFile.raw_url, { cache: 'no-store' });
+                if (rawRes.ok) content = await rawRes.text();
+              } catch {}
+            }
+            if (content && content.startsWith('data:image/')) {
+              await MediaDB.put({ id: imgId, dataUrl: content, updatedAt: meta.updatedAt || Date.now() });
+              if (meta.qId === curQId) pulledNewImgForCurrent = true;
+            }
+          } else if (localRec?.dataUrl && (!remoteFile || meta.updatedAt > remoteMetaTs)) {
+            patchFiles[fname] = { content: localRec.dataUrl };
+          }
+        }
+
+        // 1b. Clean up locally deleted images from IndexedDB & orphan files from Gist
+        for (const delId of Object.keys(merged.subjImgDeleted || {})) {
+          if (!merged.subjImgMeta[delId]) {
+            await MediaDB.del(delId);
+          }
+        }
+        for (const fname of Object.keys(gistFiles)) {
+          if (fname.startsWith('subj_') && fname.endsWith('.b64')) {
+            const imgId = fname.slice(5, -4);
+            if (!merged.subjImgMeta[imgId]) {
+              patchFiles[fname] = null;
+            }
+          }
+        }
+
         if (mergedFp !== beforeLocalFp) {
           store = merged;
           try { localStorage.setItem(STORAGE_KEY, JSON.stringify(store)); } catch {}
           if (view === 'home') render();
+          else if (curQId) refreshSubjGalleryInPlace(curQId);
+        } else if (pulledNewImgForCurrent && curQId) {
+          refreshSubjGalleryInPlace(curQId);
         }
 
-        // 2. Push back only if merged differs from remote (or remote was empty)
-        if (push && mergedFp !== beforeRemoteFp) {
+        // 2. Push back only if merged differs from remote or image files need upload/delete
+        const hasImgPatches = Object.keys(patchFiles).length > 0;
+        if (push && (mergedFp !== beforeRemoteFp || hasImgPatches)) {
           const payload = getSyncPayload(store);
           const patchRes = await fetch(`${apiBase}/gists/${encodeURIComponent(syncCfg.gistId)}`, {
             method: 'PATCH',
@@ -691,6 +1264,7 @@
             body: JSON.stringify({
               files: {
                 [GIST_FILENAME]: { content: JSON.stringify(payload) },
+                ...patchFiles,
               },
             }),
           });
@@ -802,6 +1376,8 @@
         // Subscripts _(x) and superscripts ^(x)
         s = s.replace(/_\(([^)]+)\)/g, '<sub>$1</sub>');
         s = s.replace(/\^\(([^)]+)\)/g, '<sup>$1</sup>');
+        // Bold **text**
+        s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
         // Highlight [填空N]
         s = s.replace(/\[填空(\d+)\]/g, '<span style="display:inline-block;padding:0 6px;margin:0 2px;border-bottom:2px solid var(--primary);color:var(--primary);font-weight:700;">填空$1</span>');
         // Convert newlines
@@ -827,6 +1403,13 @@
       if (!img || !img.classList.contains('block-diagram')) return;
       const root = document.getElementById('lightbox-root');
       root.innerHTML = `<div class="lightbox" onclick="this.parentNode.innerHTML=''"><img src="${img.src}" alt="放大图" /></div>`;
+    };
+
+    window.__openLightboxUrl = async function (imgId) {
+      const rec = await MediaDB.get(imgId);
+      if (!rec?.dataUrl) return;
+      const root = document.getElementById('lightbox-root');
+      root.innerHTML = `<div class="lightbox" onclick="this.parentNode.innerHTML=''"><img src="${rec.dataUrl}" alt="我的作答大图" /></div>`;
     };
 
     function filterBySource(list) {
@@ -866,6 +1449,7 @@
         answers: {}, // qId -> user selection (string[] for choice/tf, string[] for blanks, 'ok'|'bad' for subj)
         revealed: {}, // qId -> bool (true after checking in practice mode or after exam submit)
         results: {}, // qId -> bool (correct or not)
+        refOpen: {}, // qId -> bool (for subjective reference answer collapse)
         examSubmitted: false,
       };
       view = 'quiz';
@@ -1124,9 +1708,48 @@
       } else {
         // 主观题
         const noteVal = store.subjNotes[q.id] || '';
+        const hasRef = !!(q.refAnswer || q.remark);
+        const refIsOpen = !!session.refOpen?.[q.id];
+        const refBtnLabel = refIsOpen ? '🙈 收起参考解析与要点' : '👀 查看参考解析与要点';
+        let refInnerHtml = '';
+        if (hasRef && refIsOpen) {
+          const pts = q.refAnswer?.keyPoints || [];
+          const ptsHtml = pts.length
+            ? `<div class="ref-section-title">🎯 自查评分要点</div><ul class="ref-points">${pts.map((p) => `<li>${renderRichText(p)}</li>`).join('')}</ul>`
+            : '';
+          const svgHtml = q.refAnswer?.svg
+            ? `<div class="ref-section-title">📐 示意图参考</div><div class="ref-svg-wrap">${q.refAnswer.svg}</div>`
+            : '';
+          const solHtml = q.refAnswer?.solution
+            ? `<div class="ref-section-title">📖 参考解答</div><div class="ref-solution">${renderRichText(q.refAnswer.solution)}</div>`
+            : '';
+          const remarkHtml = q.remark
+            ? `<div class="ref-section-title" style="margin-top:10px;">📝 课程原卷参考图</div><div class="ref-solution">${renderRichText(q.remark)}</div>`
+            : '';
+          refInnerHtml = `<div class="ref-box">${ptsHtml}${svgHtml}${solHtml}${remarkHtml}</div>`;
+        }
+
         interactiveHtml = `
-          <div class="subj-tip">💡 本题为计算/画图/简答主观题，原卷老师未在雨课堂录入标准答案。建议在草稿纸或平板上作答后，结合对应章节课件核对，并标记掌握情况：</div>
-          <textarea class="subj-note" id="subj-note-input" placeholder="可以在这里记一下思路、公式或错因笔记（自动保存在本机）...">${escapeHtml(noteVal)}</textarea>
+          <div class="subj-work-box">
+            <div class="subj-toolbar">
+              <button class="btn btn-primary btn-sm" id="btn-subj-upload">📷 拍照 / 传图</button>
+              <button class="btn btn-soft btn-sm" id="btn-subj-draw">✏️ 手写画板</button>
+              <button class="btn btn-outline btn-sm" id="btn-subj-gemini">📋 复制给 Gemini</button>
+              <input type="file" id="subj-file-input" accept="image/*" multiple style="display:none" />
+            </div>
+            <div class="subj-hint">💡 手机/平板可直接拍草稿纸或用画板手绘；电脑支持 <strong>Ctrl+V</strong> 直接粘贴截图。图片自动压缩${isSyncEnabled() ? '并同步到你的云端' : '保存在本机'}。</div>
+            <div id="subj-gallery-wrap">${renderSubjGalleryHtml(q.id)}</div>
+          </div>
+          <textarea class="subj-note" id="subj-note-input" placeholder="也可以在这里顺手记一下思路、公式或错因笔记（自动保存）...">${escapeHtml(noteVal)}</textarea>
+          ${hasRef ? `
+            <div class="ref-wrap">
+              <button class="ref-toggle-btn" id="btn-ref-toggle">
+                <span>${refBtnLabel}</span>
+                <span style="font-size:12px;">${refIsOpen ? '▲' : '▼'}</span>
+              </button>
+              ${refInnerHtml}
+            </div>
+          ` : ''}
           <div style="display:flex;gap:10px;flex-wrap:wrap;">
             <button class="btn ${userAns === 'ok' ? 'btn-success' : 'btn-outline'}" id="btn-subj-ok" style="flex:1">✅ 已掌握</button>
             <button class="btn ${userAns === 'bad' ? 'btn-danger' : 'btn-outline'}" id="btn-subj-bad" style="flex:1">🔥 标记不会（入错题本）</button>
@@ -1277,6 +1900,263 @@
       window.scrollTo(0, 0);
     }
 
+    function openDrawingPad(q) {
+      const root = document.getElementById('modal-root');
+      const previewTxt = (q.plainQuestion || q.body || q.lessonTitle || '在下方手写或画图作答')
+        .replace(/!\[图片\]\([^)]+\)/g, '[图]')
+        .replace(/_\(([^)]+)\)/g, '$1')
+        .replace(/\^\(([^)]+)\)/g, '$1')
+        .replace(/\s+/g, ' ')
+        .slice(0, 160);
+
+      root.innerHTML = `
+        <div class="draw-backdrop" id="draw-backdrop">
+          <div class="draw-sheet" onclick="event.stopPropagation()">
+            <div class="draw-head">
+              <strong style="font-size:15px;">✏️ 手写 / 能带图画板</strong>
+              <div style="display:flex;gap:6px;">
+                <button class="icon-btn" id="draw-undo">↩ 撤销</button>
+                <button class="icon-btn" id="draw-clear">🗑 清空</button>
+                <button class="icon-btn" id="draw-close">✕ 关闭</button>
+              </div>
+            </div>
+            <div class="draw-q-preview">题目：${escapeHtml(previewTxt)}</div>
+            <div class="draw-toolbar">
+              <button class="draw-tool-btn active" data-dtool="pen">✏️ 自由画笔</button>
+              <button class="draw-tool-btn" data-dtool="line">╱ 实直线</button>
+              <button class="draw-tool-btn" data-dtool="dashed">┄ 虚线(E_F/E_D)</button>
+              <button class="draw-tool-btn" data-dtool="eraser">🧹 橡皮</button>
+              <span style="width:1px;height:20px;background:var(--border);margin:0 2px;"></span>
+              <button class="draw-color-dot active" data-dcolor="#1e293b" style="background:#1e293b" title="黑色"></button>
+              <button class="draw-color-dot" data-dcolor="#2563eb" style="background:#2563eb" title="蓝色"></button>
+              <button class="draw-color-dot" data-dcolor="#dc2626" style="background:#dc2626" title="红色"></button>
+              <button class="draw-color-dot" data-dcolor="#16a34a" style="background:#16a34a" title="绿色"></button>
+              <span style="width:1px;height:20px;background:var(--border);margin:0 2px;"></span>
+              <button class="draw-tool-btn" data-dsize="2">细</button>
+              <button class="draw-tool-btn active" data-dsize="4">中</button>
+              <button class="draw-tool-btn" data-dsize="7">粗</button>
+              <button class="draw-tool-btn active" id="draw-grid-btn">▦ 方格纸</button>
+            </div>
+            <div class="draw-canvas-wrap">
+              <canvas id="draw-canvas" class="draw-canvas" width="1200" height="760"></canvas>
+            </div>
+            <div class="draw-foot">
+              <span style="font-size:12px;color:var(--text-muted);">提示：画能带图时可用「实直线」画导带/价带，「虚线」画费米/杂质能级</span>
+              <div style="display:flex;gap:8px;">
+                <button class="btn btn-outline btn-sm" id="draw-cancel">取消</button>
+                <button class="btn btn-primary btn-sm" id="draw-save">💾 保存为我的作答</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+
+      const canvas = document.getElementById('draw-canvas');
+      const ctx = canvas.getContext('2d');
+      let tool = 'pen';
+      let color = '#1e293b';
+      let size = 4;
+      let showGrid = true;
+      let drawing = false;
+      let startPt = null;
+      let lastPt = null;
+      let hasInk = false;
+      const undoStack = [];
+      let baseSnapshot = null;
+
+      function paintBackground() {
+        ctx.save();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        if (showGrid) {
+          ctx.strokeStyle = '#e5e7eb';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          for (let x = 40; x < canvas.width; x += 40) {
+            ctx.moveTo(x, 0);
+            ctx.lineTo(x, canvas.height);
+          }
+          for (let y = 40; y < canvas.height; y += 40) {
+            ctx.moveTo(0, y);
+            ctx.lineTo(canvas.width, y);
+          }
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Separate ink layer offscreen so toggling grid never erases strokes
+      const inkCanvas = document.createElement('canvas');
+      inkCanvas.width = canvas.width;
+      inkCanvas.height = canvas.height;
+      const inkCtx = inkCanvas.getContext('2d');
+
+      function composite(previewFn = null) {
+        paintBackground();
+        ctx.drawImage(inkCanvas, 0, 0);
+        if (previewFn) previewFn(ctx);
+      }
+
+      function pushUndo() {
+        if (undoStack.length >= 25) undoStack.shift();
+        undoStack.push(inkCtx.getImageData(0, 0, inkCanvas.width, inkCanvas.height));
+      }
+
+      composite();
+
+      function getPt(e) {
+        const rect = canvas.getBoundingClientRect();
+        return {
+          x: ((e.clientX - rect.left) / rect.width) * canvas.width,
+          y: ((e.clientY - rect.top) / rect.height) * canvas.height,
+        };
+      }
+
+      function applyStrokeStyle(targetCtx, isEraser = false) {
+        targetCtx.lineCap = 'round';
+        targetCtx.lineJoin = 'round';
+        if (isEraser) {
+          targetCtx.globalCompositeOperation = 'destination-out';
+          targetCtx.strokeStyle = 'rgba(0,0,0,1)';
+          targetCtx.lineWidth = size * 4.5;
+          targetCtx.setLineDash([]);
+        } else {
+          targetCtx.globalCompositeOperation = 'source-over';
+          targetCtx.strokeStyle = color;
+          targetCtx.lineWidth = size;
+          targetCtx.setLineDash(tool === 'dashed' ? [14, 10] : []);
+        }
+      }
+
+      canvas.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        canvas.setPointerCapture(e.pointerId);
+        drawing = true;
+        hasInk = true;
+        pushUndo();
+        const pt = getPt(e);
+        startPt = pt;
+        lastPt = pt;
+        if (tool === 'pen' || tool === 'eraser') {
+          inkCtx.save();
+          applyStrokeStyle(inkCtx, tool === 'eraser');
+          inkCtx.beginPath();
+          inkCtx.moveTo(pt.x, pt.y);
+          inkCtx.lineTo(pt.x + 0.1, pt.y + 0.1);
+          inkCtx.stroke();
+          inkCtx.restore();
+          composite();
+        } else {
+          baseSnapshot = inkCtx.getImageData(0, 0, inkCanvas.width, inkCanvas.height);
+        }
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        if (!drawing) return;
+        e.preventDefault();
+        const pt = getPt(e);
+        if (tool === 'pen' || tool === 'eraser') {
+          inkCtx.save();
+          applyStrokeStyle(inkCtx, tool === 'eraser');
+          inkCtx.beginPath();
+          inkCtx.moveTo(lastPt.x, lastPt.y);
+          inkCtx.lineTo(pt.x, pt.y);
+          inkCtx.stroke();
+          inkCtx.restore();
+          lastPt = pt;
+          composite();
+        } else {
+          // Live line / dashed preview
+          composite((c) => {
+            c.save();
+            applyStrokeStyle(c, false);
+            c.beginPath();
+            c.moveTo(startPt.x, startPt.y);
+            c.lineTo(pt.x, pt.y);
+            c.stroke();
+            c.restore();
+          });
+        }
+      });
+
+      function finishStroke(e) {
+        if (!drawing) return;
+        drawing = false;
+        const pt = getPt(e);
+        if (tool === 'line' || tool === 'dashed') {
+          if (baseSnapshot) inkCtx.putImageData(baseSnapshot, 0, 0);
+          inkCtx.save();
+          applyStrokeStyle(inkCtx, false);
+          inkCtx.beginPath();
+          inkCtx.moveTo(startPt.x, startPt.y);
+          inkCtx.lineTo(pt.x, pt.y);
+          inkCtx.stroke();
+          inkCtx.restore();
+          baseSnapshot = null;
+          composite();
+        }
+      }
+
+      canvas.addEventListener('pointerup', finishStroke);
+      canvas.addEventListener('pointercancel', finishStroke);
+
+      root.querySelectorAll('[data-dtool]').forEach((b) => {
+        b.onclick = () => {
+          tool = b.dataset.dtool;
+          root.querySelectorAll('[data-dtool]').forEach((x) => x.classList.toggle('active', x === b));
+        };
+      });
+      root.querySelectorAll('[data-dcolor]').forEach((b) => {
+        b.onclick = () => {
+          color = b.dataset.dcolor;
+          if (tool === 'eraser') {
+            tool = 'pen';
+            root.querySelectorAll('[data-dtool]').forEach((x) => x.classList.toggle('active', x.dataset.dtool === 'pen'));
+          }
+          root.querySelectorAll('[data-dcolor]').forEach((x) => x.classList.toggle('active', x === b));
+        };
+      });
+      root.querySelectorAll('[data-dsize]').forEach((b) => {
+        b.onclick = () => {
+          size = Number(b.dataset.dsize);
+          root.querySelectorAll('[data-dsize]').forEach((x) => x.classList.toggle('active', x === b));
+        };
+      });
+      document.getElementById('draw-grid-btn').onclick = (e) => {
+        showGrid = !showGrid;
+        e.currentTarget.classList.toggle('active', showGrid);
+        composite();
+      };
+      document.getElementById('draw-undo').onclick = () => {
+        if (!undoStack.length) return;
+        const prev = undoStack.pop();
+        inkCtx.putImageData(prev, 0, 0);
+        composite();
+      };
+      document.getElementById('draw-clear').onclick = () => {
+        pushUndo();
+        inkCtx.clearRect(0, 0, inkCanvas.width, inkCanvas.height);
+        hasInk = false;
+        composite();
+      };
+      const closePad = () => { root.innerHTML = ''; };
+      document.getElementById('draw-close').onclick = closePad;
+      document.getElementById('draw-cancel').onclick = closePad;
+      document.getElementById('draw-backdrop').onclick = closePad;
+
+      document.getElementById('draw-save').onclick = async () => {
+        if (!hasInk) {
+          alert('画板还是空的，先画点内容再保存吧！');
+          return;
+        }
+        composite();
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+        await addSubjImage(q.id, dataUrl, 'draw');
+        closePad();
+        showToast('✅ 手绘作答已保存！', 2200);
+      };
+    }
+
     function openNavDrawer() {
       const root = document.getElementById('modal-root');
       const cells = session.questions.map((q, i) => {
@@ -1355,7 +2235,7 @@
             </div>
 
             <strong style="font-size:14px;display:block;margin-bottom:6px;">💾 手动备份码（免账号）</strong>
-            <p style="font-size:12px;color:var(--text-muted);margin:0 0 8px;">未开云同步时，可复制下面的备份码发给另一台设备粘贴导入。</p>
+            <p style="font-size:12px;color:var(--text-muted);margin:0 0 8px;">未开云同步时，可复制下面的备份码发给另一台设备粘贴导入（注：手写拍照与画板图仅随上方云同步自动跨设备同步）。</p>
             <textarea id="bak-text" class="subj-note" style="min-height:90px;font-family:monospace;font-size:12px;">${escapeHtml(jsonStr)}</textarea>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button class="btn btn-outline btn-sm" id="btn-copy-bak">📋 复制备份码</button>
@@ -1432,10 +2312,11 @@
           alert('格式不对，请粘贴完整的备份码。');
         }
       };
-      document.getElementById('btn-reset-all').onclick = () => {
-        if (confirm('确定清空所有刷题记录、错题本和收藏吗？')) {
+      document.getElementById('btn-reset-all').onclick = async () => {
+        if (confirm('确定清空所有刷题记录、错题本、收藏和手写图片吗？')) {
           const now = Date.now();
-          store = { ...loadStore(), records: {}, wrongIds: [], bookmarks: [], bookmarkOps: {}, subjNotes: {}, noteUpdatedAt: {}, deletedAt: {}, clearedAt: now };
+          store = { ...loadStore(), records: {}, wrongIds: [], bookmarks: [], bookmarkOps: {}, subjNotes: {}, noteUpdatedAt: {}, subjImgMeta: {}, subjImgDeleted: {}, deletedAt: {}, clearedAt: now };
+          await MediaDB.clear();
           saveStore({ sync: true });
           applyTheme();
           root.innerHTML = '';
@@ -1606,6 +2487,61 @@
         }
 
         // Subjective
+        const galleryWrap = document.getElementById('subj-gallery-wrap');
+        if (galleryWrap) {
+          bindSubjGalleryEvents(galleryWrap);
+          ensureQuestionImagesLoaded(q.id);
+        }
+        const uploadBtn = document.getElementById('btn-subj-upload');
+        const fileInp = document.getElementById('subj-file-input');
+        if (uploadBtn && fileInp) {
+          uploadBtn.onclick = () => fileInp.click();
+          fileInp.onchange = async () => {
+            const files = [...(fileInp.files || [])].filter((f) => f.type.startsWith('image/'));
+            if (!files.length) return;
+            showToast(`正在压缩并保存 ${files.length} 张图片...`, 2000);
+            let saved = 0;
+            for (const f of files) {
+              try {
+                const dataUrl = await compressImageFile(f);
+                await addSubjImage(q.id, dataUrl, 'photo');
+                saved++;
+              } catch {}
+            }
+            fileInp.value = '';
+            if (saved > 0) showToast(`✅ 已保存 ${saved} 张作答图${isSyncEnabled() ? '（自动同步中）' : ''}`, 2500);
+          };
+        }
+        const drawBtn = document.getElementById('btn-subj-draw');
+        if (drawBtn) {
+          drawBtn.onclick = () => openDrawingPad(q);
+        }
+        const geminiBtn = document.getElementById('btn-subj-gemini');
+        if (geminiBtn) {
+          geminiBtn.onclick = async () => {
+            const promptText = buildGeminiPrompt(q);
+            const hasImgs = getQuestionImagesMeta(q.id).length > 0;
+            try {
+              await navigator.clipboard.writeText(promptText);
+              showToast(
+                hasImgs
+                  ? '✅ 批改指令和题目已复制！去 Gemini 粘贴，再点图片下方「复制/存图」发过去即可'
+                  : '✅ 批改指令和题目已复制！去 Gemini 粘贴并附上你的手写照片即可',
+                4200
+              );
+            } catch {
+              prompt('复制下面内容发给 Gemini：', promptText);
+            }
+          };
+        }
+        const refToggle = document.getElementById('btn-ref-toggle');
+        if (refToggle) {
+          refToggle.onclick = () => {
+            if (!session.refOpen) session.refOpen = {};
+            session.refOpen[q.id] = !session.refOpen[q.id];
+            render();
+          };
+        }
         const noteEl = document.getElementById('subj-note-input');
         if (noteEl) {
           noteEl.oninput = () => {
@@ -1664,6 +2600,24 @@
       } else if (e.key === 'ArrowRight' && session.idx < session.questions.length - 1) {
         session.idx++; render(); window.scrollTo(0, 0);
       }
+    });
+
+    // Support Ctrl+V pasting screenshots directly into subjective questions
+    window.addEventListener('paste', async (e) => {
+      if (view !== 'quiz' || !session) return;
+      const q = session.questions[session.idx];
+      if (!q || q.type !== '主观题') return;
+      const items = [...(e.clipboardData?.items || [])];
+      const imgItem = items.find((it) => it.type && it.type.startsWith('image/'));
+      if (!imgItem) return;
+      const file = imgItem.getAsFile();
+      if (!file) return;
+      e.preventDefault();
+      try {
+        const dataUrl = await compressImageFile(file);
+        await addSubjImage(q.id, dataUrl, 'photo');
+        showToast('✅ 已粘贴并保存作答图！', 2200);
+      } catch {}
     });
 
     function render() {
