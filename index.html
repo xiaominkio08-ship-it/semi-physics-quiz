@@ -193,6 +193,30 @@
     .badge-type { background: var(--primary-soft); color: var(--primary); }
     .badge-score { background: var(--surface-2); color: var(--text-muted); }
     .badge-ch { background: var(--surface-2); color: var(--text-muted); }
+    .badge-src-class { background: rgba(124, 58, 237, 0.12); color: #7c3aed; }
+    [data-theme="dark"] .badge-src-class { background: rgba(167, 139, 250, 0.2); color: #c4b5fd; }
+    .badge-src-test { background: var(--surface-2); color: var(--text-muted); }
+
+    .slide-cover-wrap { margin-bottom: 12px; }
+    .q-img.slide-cover {
+      display: block; width: 100%; max-height: 460px; object-fit: contain;
+      margin: 0 auto; padding: 4px;
+      border: 1px solid var(--border); border-radius: 10px;
+      background: #ffffff; cursor: zoom-in;
+    }
+    .slide-caption {
+      font-size: 12px; color: var(--text-muted);
+      margin-top: 5px; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    }
+    .options-list.compact-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 10px;
+    }
+    .options-list.compact-grid .opt-btn {
+      align-items: center; justify-content: center; padding: 12px 10px;
+    }
+    .options-list.compact-grid .opt-text {
+      flex: initial; padding-top: 0; font-weight: 600;
+    }
 
     .q-body {
       font-size: 16px; line-height: 1.75; margin-bottom: 18px;
@@ -370,6 +394,7 @@
     function loadStore() {
       const defaults = {
         theme: 'light',
+        filterSource: 'all', // 'all' | 'test' | 'class'
         filterType: 'all', // 'all' | 'obj' | 'subj'
         skipMastered: true,
         shuffleQ: false,
@@ -462,20 +487,28 @@
       root.innerHTML = `<div class="lightbox" onclick="this.parentNode.innerHTML=''"><img src="${img.src}" alt="放大图" /></div>`;
     };
 
-    function filterQuestions(list) {
-      if (store.filterType === 'obj') return list.filter((q) => q.type !== '主观题');
-      if (store.filterType === 'subj') return list.filter((q) => q.type === '主观题');
+    function filterBySource(list) {
+      if (store.filterSource === 'test') return list.filter((q) => q.source !== 'class');
+      if (store.filterSource === 'class') return list.filter((q) => q.source === 'class');
       return list;
+    }
+
+    function filterQuestions(list) {
+      let out = filterBySource(list);
+      if (store.filterType === 'obj') return out.filter((q) => q.type !== '主观题');
+      if (store.filterType === 'subj') return out.filter((q) => q.type === '主观题');
+      return out;
     }
 
     function startQuiz({ title, questions, mode = 'practice', sourceKey = '' }) {
       if (!questions.length) {
-        alert('当前筛选条件下没有题目，请切换题型筛选后再试。');
+        alert('当前筛选条件下没有题目，请切换来源或题型筛选后再试。');
         return;
       }
       let qList = questions.map((q) => {
         let opts = q.options ? q.options.map((o) => ({ ...o })) : [];
-        if (store.shuffleOpt && (q.type === '单选题' || q.type === '多选题') && opts.length > 1) {
+        // Keep option order fixed on PPT slide questions so A/B/C/D matches the slide image
+        if (store.shuffleOpt && !q.slideImg && (q.type === '单选题' || q.type === '多选题') && opts.length > 1) {
           opts = shuffleArr(opts);
         }
         return { ...q, displayOptions: opts };
@@ -507,6 +540,26 @@
         .replace(/）/g, ')');
     }
 
+    function matchBlank(userStr, alts) {
+      const u = normalizeBlank(userStr || '');
+      if (!u) return false;
+      return (alts || []).some((a) => {
+        const t = normalizeBlank(a);
+        if (t === u) return true;
+        const nu = Number(u), nt = Number(t);
+        if (Number.isFinite(nu) && Number.isFinite(nt) && u !== '' && t !== '' && Math.abs(nu - nt) < 1e-6) {
+          return true;
+        }
+        if (/^[a-z]{2,8}$/.test(t)) {
+          const uLetters = u.replace(/[,，、;；]/g, '');
+          if (/^[a-z]{2,8}$/.test(uLetters) && uLetters.split('').sort().join('') === t.split('').sort().join('')) {
+            return true;
+          }
+        }
+        return false;
+      });
+    }
+
     function checkAnswer(q, userVal) {
       if (q.type === '单选题' || q.type === '判断题' || q.type === '多选题') {
         const chosen = [...(userVal || [])].sort();
@@ -516,11 +569,7 @@
       if (q.type === '填空题') {
         const arr = userVal || [];
         if (!q.blanks || !q.blanks.length) return false;
-        return q.blanks.every((alts, i) => {
-          const u = normalizeBlank(arr[i] || '');
-          if (!u) return false;
-          return alts.some((a) => normalizeBlank(a) === u);
-        });
+        return q.blanks.every((alts, i) => matchBlank(arr[i], alts));
       }
       if (q.type === '主观题') {
         return userVal === 'ok';
@@ -554,10 +603,17 @@
       const totalDone = Object.keys(store.records).length;
       const totalCorrect = Object.values(store.records).filter((r) => r.correct).length;
       const acc = totalDone ? Math.round((totalCorrect / totalDone) * 100) : 0;
+      const testTotal = ALL_QUESTIONS.filter((q) => q.source !== 'class').length;
+      const classTotal = ALL_QUESTIONS.filter((q) => q.source === 'class').length;
+      const srcScoped = filterBySource(ALL_QUESTIONS);
+      const srcObjTotal = srcScoped.filter((q) => q.type !== '主观题').length;
+      const srcSubjTotal = srcScoped.length - srcObjTotal;
       const allObjQs = ALL_QUESTIONS.filter((q) => q.type !== '主观题');
       const remainObjCnt = allObjQs.filter((q) => !isMastered(q.id)).length;
 
       const chaptersHtml = DATA.chapters.map((ch) => {
+        const chTestCnt = ch.questions.filter((q) => q.source !== 'class').length;
+        const chClassCnt = ch.questions.length - chTestCnt;
         const objCnt = ch.questions.filter((q) => q.type !== '主观题').length;
         const subjCnt = ch.questions.length - objCnt;
         const rightCnt = ch.questions.filter((q) => isMastered(q.id)).length;
@@ -567,24 +623,26 @@
 
         let practiceLabel = `▶ 刷题模式 (${filteredQs.length}题)`;
         if (store.skipMastered) {
-          if (filteredQs.length === 0) practiceLabel = '▶ 刷题模式 (0题)';
+          if (filteredQs.length === 0) practiceLabel = '▶ 当前筛选无题';
           else if (remainCnt === 0) practiceLabel = '🎉 已全部掌握 · 重刷';
           else if (remainCnt < filteredQs.length) practiceLabel = `▶ 继续刷题 (剩 ${remainCnt} 题)`;
           else practiceLabel = `▶ 开始刷题 (${remainCnt} 题)`;
         }
+
+        const srcMeta = chClassCnt > 0 ? `测试 ${chTestCnt} + 课堂 ${chClassCnt}` : `测试 ${chTestCnt}`;
 
         return `
           <div class="chapter-card">
             <div class="chapter-head">
               <div>
                 <div class="chapter-name">${escapeHtml(ch.title)}</div>
-                <div class="chapter-meta">共 ${ch.questions.length} 题（客观 ${objCnt} · 主观 ${subjCnt}）｜已掌握 ${rightCnt}/${ch.questions.length}</div>
+                <div class="chapter-meta">共 ${ch.questions.length} 题（${srcMeta}｜客观 ${objCnt} · 主观 ${subjCnt}）｜已掌握 ${rightCnt}/${ch.questions.length}</div>
               </div>
             </div>
             <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
             <div class="chapter-btns">
-              <button class="btn ${remainCnt === 0 && store.skipMastered && filteredQs.length > 0 ? 'btn-success' : 'btn-primary'} btn-sm" data-act="start-ch" data-ch="${ch.id}" data-mode="practice">${practiceLabel}</button>
-              <button class="btn btn-soft btn-sm" data-act="start-ch" data-ch="${ch.id}" data-mode="exam">📝 模拟考</button>
+              <button class="btn ${remainCnt === 0 && store.skipMastered && filteredQs.length > 0 ? 'btn-success' : 'btn-primary'} btn-sm" data-act="start-ch" data-ch="${ch.id}" data-mode="practice" ${filteredQs.length === 0 ? 'disabled style="opacity:0.5;cursor:not-allowed;"' : ''}>${practiceLabel}</button>
+              <button class="btn btn-soft btn-sm" data-act="start-ch" data-ch="${ch.id}" data-mode="exam" ${filteredQs.length === 0 ? 'disabled style="opacity:0.5;cursor:not-allowed;"' : ''}>📝 模拟考</button>
               ${rightCnt > 0 ? `<button class="btn btn-outline btn-sm" data-act="reset-ch" data-ch="${ch.id}">↺ 重置本章</button>` : ''}
             </div>
           </div>
@@ -612,11 +670,19 @@
 
           <div class="panel">
             <div class="panel-row" style="margin-bottom:10px;">
+              <span style="font-size:13px;font-weight:700;color:var(--text-muted)">题目来源</span>
+              <div class="seg-group">
+                <button class="seg-btn ${store.filterSource === 'all' ? 'active' : ''}" data-source="all">全部 (${ALL_QUESTIONS.length})</button>
+                <button class="seg-btn ${store.filterSource === 'test' ? 'active' : ''}" data-source="test">章节测试 (${testTotal})</button>
+                <button class="seg-btn ${store.filterSource === 'class' ? 'active' : ''}" data-source="class">课堂习题 (${classTotal})</button>
+              </div>
+            </div>
+            <div class="panel-row" style="margin-bottom:10px;">
               <span style="font-size:13px;font-weight:700;color:var(--text-muted)">题型范围</span>
               <div class="seg-group">
-                <button class="seg-btn ${store.filterType === 'all' ? 'active' : ''}" data-filter="all">全部 (${ALL_QUESTIONS.length})</button>
-                <button class="seg-btn ${store.filterType === 'obj' ? 'active' : ''}" data-filter="obj">仅客观题 (95)</button>
-                <button class="seg-btn ${store.filterType === 'subj' ? 'active' : ''}" data-filter="subj">仅主观题 (37)</button>
+                <button class="seg-btn ${store.filterType === 'all' ? 'active' : ''}" data-filter="all">全部 (${srcScoped.length})</button>
+                <button class="seg-btn ${store.filterType === 'obj' ? 'active' : ''}" data-filter="obj">仅客观题 (${srcObjTotal})</button>
+                <button class="seg-btn ${store.filterType === 'subj' ? 'active' : ''}" data-filter="subj">仅主观题 (${srcSubjTotal})</button>
               </div>
             </div>
             <div class="panel-row">
@@ -658,6 +724,7 @@
 
       if (q.type === '单选题' || q.type === '判断题' || q.type === '多选题') {
         const chosenArr = Array.isArray(userAns) ? userAns : [];
+        const allEmptyText = q.displayOptions.length > 0 && q.displayOptions.every((o) => !(o.text || '').trim());
         const optsHtml = q.displayOptions.map((opt, idx) => {
           const dispLetter = String.fromCharCode(65 + idx);
           const isSelected = chosenArr.includes(opt.key);
@@ -669,15 +736,18 @@
           } else if (isSelected) {
             cls += ' selected';
           }
+          const optLabelHtml = (opt.text || '').trim()
+            ? renderRichText(opt.text)
+            : `选项 ${dispLetter}`;
           return `
             <button class="${cls}" data-opt="${opt.key}" ${isRev ? 'disabled' : ''}>
               <span class="opt-key">${dispLetter}</span>
-              <span class="opt-text">${renderRichText(opt.text)}</span>
+              <span class="opt-text">${optLabelHtml}</span>
             </button>
           `;
         }).join('');
 
-        interactiveHtml = `<div class="options-list">${optsHtml}</div>`;
+        interactiveHtml = `<div class="options-list ${allEmptyText ? 'compact-grid' : ''}">${optsHtml}</div>`;
         if (q.type === '多选题' && !isRev && !isExam) {
           interactiveHtml += `
             <div style="margin-top:14px;">
@@ -691,7 +761,7 @@
           const val = vals[i] || '';
           let cls = 'blank-input';
           if (isRev) {
-            const ok = alts.some((a) => normalizeBlank(a) === normalizeBlank(val));
+            const ok = matchBlank(val, alts);
             cls += ok ? ' correct' : ' wrong';
           }
           return `
@@ -748,6 +818,20 @@
 
       const modeLabel = session.mode === 'exam' ? (session.examSubmitted ? '模拟考·已交卷' : '模拟考') : '刷题模式';
       const isLast = session.idx === session.questions.length - 1;
+      const sourceBadgeHtml = q.source === 'class'
+        ? `<span class="badge badge-src-class">🏫 课堂习题${q.slidePage ? ` · P${q.slidePage}` : ''}</span>`
+        : `<span class="badge badge-src-test">📝 章节测试</span>`;
+      const slideHtml = q.slideImg
+        ? `
+          <div class="slide-cover-wrap">
+            <img class="q-img block-diagram slide-cover" src="${escapeHtml(q.slideImg)}" alt="课堂原PPT题图" onclick="window.__openLightbox(this)" />
+            <div class="slide-caption">
+              <span>${escapeHtml(q.lessonTitle || '课堂原题')}</span>
+              <span>点击图片可放大查看</span>
+            </div>
+          </div>
+        `
+        : '';
 
       return `
         <div class="topbar">
@@ -766,13 +850,14 @@
             <div class="q-header">
               <div class="q-badges">
                 <span class="badge badge-type">${escapeHtml(q.type)}</span>
+                ${sourceBadgeHtml}
                 <span class="badge badge-score">${escapeHtml(q.score)}</span>
                 <span class="badge badge-ch">${modeLabel}</span>
               </div>
               <button class="icon-btn" id="btn-star" style="${isStar ? 'color:var(--warn)' : ''}">${isStar ? '★ 已收藏' : '☆ 收藏'}</button>
             </div>
 
-            <div class="q-body">${renderRichText(q.body)}</div>
+            <div class="q-body">${slideHtml}${q.body ? renderRichText(q.body) : ''}</div>
             ${interactiveHtml}
             ${feedbackHtml}
           </div>
@@ -941,6 +1026,9 @@
           saveStore(); applyTheme(); render();
         };
         document.getElementById('btn-backup').onclick = openBackupModal;
+        document.querySelectorAll('[data-source]').forEach((b) => {
+          b.onclick = () => { store.filterSource = b.dataset.source; saveStore(); render(); };
+        });
         document.querySelectorAll('[data-filter]').forEach((b) => {
           b.onclick = () => { store.filterType = b.dataset.filter; saveStore(); render(); };
         });
@@ -995,7 +1083,7 @@
             if (remain.length > 0) {
               qs = remain;
             } else {
-              if (!confirm('全书 95 道客观题你已全部答对掌握！是否重新刷一遍？')) return;
+              if (!confirm(`全书 ${allQs.length} 道客观题你已全部答对掌握！是否重新刷一遍？`)) return;
             }
           }
           startQuiz({ title: '🎲 全书客观题练习', questions: qs, mode: 'practice', sourceKey: 'all_obj' });
