@@ -356,6 +356,28 @@
     }
     .lightbox img { max-width: 96vw; max-height: 92vh; background: #fff; border-radius: 8px; padding: 8px; }
 
+    /* Toast & Sync UI */
+    .toast-banner {
+      position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 90;
+      background: var(--text); color: var(--bg);
+      padding: 10px 16px; border-radius: 99px; font-size: 13px; font-weight: 600;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22); max-width: 92vw; text-align: center;
+      pointer-events: none; transition: opacity 0.25s;
+    }
+    .sync-box {
+      border: 1px solid var(--border); background: var(--surface-2);
+      border-radius: 12px; padding: 12px 14px; margin-bottom: 14px;
+    }
+    .sync-input {
+      width: 100%; padding: 9px 11px; border-radius: 9px;
+      border: 1.5px solid var(--border); background: var(--surface); color: var(--text);
+      font-size: 13px; font-family: monospace; outline: none; margin-top: 6px;
+    }
+    .sync-input:focus { border-color: var(--primary); }
+    .sync-status-ok { color: var(--success); }
+    .sync-status-err { color: var(--danger); }
+    .sync-status-busy { color: var(--primary); }
+
     /* Summary */
     .summary-score { font-size: 42px; font-weight: 800; color: var(--primary); text-align: center; margin: 10px 0; }
     .summary-sub { text-align: center; color: var(--text-muted); margin-bottom: 18px; }
@@ -379,6 +401,8 @@
   (function () {
     const DATA = window.SEMI_QUIZ_DATA;
     const STORAGE_KEY = 'semi_physics_quiz_v1';
+    const SYNC_CFG_KEY = 'semi_physics_sync_v1';
+    const GIST_FILENAME = 'semi-physics-quiz-progress.json';
 
     // Flat question map
     const ALL_QUESTIONS = [];
@@ -402,7 +426,11 @@
         records: {}, // qId -> { correct: bool, attempts: num, lastAt: ts }
         wrongIds: [], // qId[]
         bookmarks: [], // qId[]
+        bookmarkOps: {}, // qId -> { starred: bool, at: ts }
         subjNotes: {}, // qId -> string
+        noteUpdatedAt: {}, // qId -> ts
+        deletedAt: {}, // qId -> ts (per-question reset)
+        clearedAt: 0, // ts (full reset)
       };
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
@@ -411,13 +439,327 @@
       return defaults;
     }
 
+    function loadSyncCfg() {
+      try {
+        const raw = localStorage.getItem(SYNC_CFG_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') {
+            return { gistId: String(parsed.gistId || '').trim(), token: String(parsed.token || '').trim() };
+          }
+        }
+      } catch {}
+      return { gistId: '', token: '' };
+    }
+
+    function saveSyncCfg(cfg) {
+      syncCfg = { gistId: String(cfg.gistId || '').trim(), token: String(cfg.token || '').trim() };
+      try {
+        if (syncCfg.gistId && syncCfg.token) localStorage.setItem(SYNC_CFG_KEY, JSON.stringify(syncCfg));
+        else localStorage.removeItem(SYNC_CFG_KEY);
+      } catch {}
+    }
+
+    function isSyncEnabled() {
+      return !!(syncCfg.gistId && syncCfg.token);
+    }
+
     function isMastered(qId) {
       return !!store.records[qId]?.correct;
     }
 
     let store = loadStore();
-    function saveStore() {
+    let syncCfg = loadSyncCfg();
+    let syncState = { status: 'idle', msg: '', lastSyncAt: 0, dirty: false, inFlight: false };
+    let syncTimer = null;
+
+    function showToast(msg, ms = 3000) {
+      let el = document.getElementById('toast-banner');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'toast-banner';
+        el.className = 'toast-banner';
+        document.body.appendChild(el);
+      }
+      el.textContent = msg;
+      el.style.opacity = '1';
+      clearTimeout(el.__t);
+      el.__t = setTimeout(() => { el.style.opacity = '0'; }, ms);
+    }
+
+    function updateSyncBadge() {
+      const btn = document.getElementById('btn-backup');
+      if (!btn) return;
+      if (!isSyncEnabled()) {
+        btn.innerHTML = '💾 备份';
+        btn.title = '备份与云同步';
+        return;
+      }
+      if (syncState.status === 'syncing') {
+        btn.innerHTML = '☁️ 同步中';
+      } else if (syncState.status === 'error') {
+        btn.innerHTML = '⚠️ 同步异常';
+      } else if (syncState.dirty) {
+        btn.innerHTML = '☁️ 待同步';
+      } else {
+        btn.innerHTML = '☁️ 已同步';
+      }
+      btn.title = syncState.msg || '多设备自动云同步已开启';
+    }
+
+    function getSyncPayload(s) {
+      return {
+        version: 1,
+        updatedAt: Date.now(),
+        records: s.records || {},
+        wrongIds: s.wrongIds || [],
+        bookmarks: s.bookmarks || [],
+        bookmarkOps: s.bookmarkOps || {},
+        subjNotes: s.subjNotes || {},
+        noteUpdatedAt: s.noteUpdatedAt || {},
+        deletedAt: s.deletedAt || {},
+        clearedAt: s.clearedAt || 0,
+      };
+    }
+
+    function mergeProgress(local, remote) {
+      if (!remote || typeof remote !== 'object') return local;
+      const maxCleared = Math.max(Number(local.clearedAt || 0), Number(remote.clearedAt || 0));
+      const deletedAt = {};
+      const allDelKeys = new Set([
+        ...Object.keys(local.deletedAt || {}),
+        ...Object.keys(remote.deletedAt || {}),
+      ]);
+      for (const k of allDelKeys) {
+        const t = Math.max(Number(local.deletedAt?.[k] || 0), Number(remote.deletedAt?.[k] || 0));
+        if (t > maxCleared) deletedAt[k] = t;
+      }
+
+      const records = {};
+      const allRecKeys = new Set([
+        ...Object.keys(local.records || {}),
+        ...Object.keys(remote.records || {}),
+      ]);
+      for (const k of allRecKeys) {
+        const lr = local.records?.[k];
+        const rr = remote.records?.[k];
+        const lt = Number(lr?.lastAt || 0);
+        const rt = Number(rr?.lastAt || 0);
+        const cut = Math.max(maxCleared, Number(deletedAt[k] || 0));
+        const pick = rt > lt ? rr : lr;
+        const pickT = Math.max(lt, rt);
+        if (pick && pickT > cut) {
+          records[k] = {
+            correct: !!pick.correct,
+            attempts: Math.max(Number(lr?.attempts || 0), Number(rr?.attempts || 0), 1),
+            lastAt: pickT,
+          };
+        }
+      }
+
+      // Recompute wrongIds consistently from merged records + legacy wrongIds
+      const wrongSet = new Set();
+      for (const id of [...(local.wrongIds || []), ...(remote.wrongIds || [])]) {
+        const rec = records[id];
+        const cut = Math.max(maxCleared, Number(deletedAt[id] || 0));
+        if (rec) {
+          if (!rec.correct) wrongSet.add(id);
+        } else if (cut === 0) {
+          wrongSet.add(id);
+        }
+      }
+      for (const [id, rec] of Object.entries(records)) {
+        if (!rec.correct) wrongSet.add(id);
+        else wrongSet.delete(id);
+      }
+
+      // Merge bookmarks using per-question op timestamps (backward-compatible with legacy array)
+      const bookmarkOps = {};
+      const allBmKeys = new Set([
+        ...(local.bookmarks || []),
+        ...(remote.bookmarks || []),
+        ...Object.keys(local.bookmarkOps || {}),
+        ...Object.keys(remote.bookmarkOps || {}),
+      ]);
+      const bookmarks = [];
+      for (const id of allBmKeys) {
+        const lo = local.bookmarkOps?.[id] || ((local.bookmarks || []).includes(id) ? { starred: true, at: 1 } : null);
+        const ro = remote.bookmarkOps?.[id] || ((remote.bookmarks || []).includes(id) ? { starred: true, at: 1 } : null);
+        const lt = Number(lo?.at || 0);
+        const rt = Number(ro?.at || 0);
+        const pick = rt > lt ? ro : lo;
+        const pickT = Math.max(lt, rt);
+        if (pick && pickT > maxCleared) {
+          bookmarkOps[id] = { starred: !!pick.starred, at: pickT };
+          if (pick.starred) bookmarks.push(id);
+        }
+      }
+
+      // Merge subjective notes
+      const subjNotes = {};
+      const noteUpdatedAt = {};
+      const allNoteKeys = new Set([
+        ...Object.keys(local.subjNotes || {}),
+        ...Object.keys(remote.subjNotes || {}),
+        ...Object.keys(local.noteUpdatedAt || {}),
+        ...Object.keys(remote.noteUpdatedAt || {}),
+      ]);
+      for (const id of allNoteKeys) {
+        const lt = Number(local.noteUpdatedAt?.[id] || (local.subjNotes?.[id] ? 1 : 0));
+        const rt = Number(remote.noteUpdatedAt?.[id] || (remote.subjNotes?.[id] ? 1 : 0));
+        const pickT = Math.max(lt, rt);
+        if (pickT <= maxCleared) continue;
+        const val = rt > lt ? (remote.subjNotes?.[id] || '') : (local.subjNotes?.[id] || '');
+        if (val) {
+          subjNotes[id] = val;
+          noteUpdatedAt[id] = pickT;
+        }
+      }
+
+      return {
+        ...local,
+        records,
+        wrongIds: [...wrongSet],
+        bookmarks,
+        bookmarkOps,
+        subjNotes,
+        noteUpdatedAt,
+        deletedAt,
+        clearedAt: maxCleared,
+      };
+    }
+
+    function progressFingerprint(s) {
+      return JSON.stringify({
+        records: s.records || {},
+        wrongIds: [...(s.wrongIds || [])].sort(),
+        bookmarks: [...(s.bookmarks || [])].sort(),
+        subjNotes: s.subjNotes || {},
+        deletedAt: s.deletedAt || {},
+        clearedAt: s.clearedAt || 0,
+      });
+    }
+
+    async function syncWithCloud({ push = true, silent = true } = {}) {
+      if (!isSyncEnabled() || syncState.inFlight) return false;
+      syncState.inFlight = true;
+      syncState.status = 'syncing';
+      syncState.msg = '正在同步云端进度...';
+      updateSyncBadge();
+
+      const apiBase = window.__TEST_SYNC_BASE || 'https://api.github.com';
+      const headers = {
+        Authorization: `Bearer ${syncCfg.token}`,
+        Accept: 'application/vnd.github+json',
+        'Content-Type': 'application/json',
+      };
+
+      try {
+        // 1. Always pull latest remote gist first
+        const getRes = await fetch(`${apiBase}/gists/${encodeURIComponent(syncCfg.gistId)}`, {
+          method: 'GET',
+          headers,
+          cache: 'no-store',
+        });
+        if (!getRes.ok) {
+          throw new Error(getRes.status === 401 || getRes.status === 403 ? '密钥无效或缺少 gist 权限' : getRes.status === 404 ? '未找到对应的 Gist 存档' : `HTTP ${getRes.status}`);
+        }
+        const gistJson = await getRes.json();
+        const fileObj = gistJson?.files?.[GIST_FILENAME] || Object.values(gistJson?.files || {})[0];
+        let remoteData = null;
+        if (fileObj?.content) {
+          try { remoteData = JSON.parse(fileObj.content); } catch {}
+        }
+
+        const beforeLocalFp = progressFingerprint(store);
+        const beforeRemoteFp = remoteData ? progressFingerprint(remoteData) : '';
+        const merged = mergeProgress(store, remoteData);
+        const mergedFp = progressFingerprint(merged);
+
+        if (mergedFp !== beforeLocalFp) {
+          store = merged;
+          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(store)); } catch {}
+          if (view === 'home') render();
+        }
+
+        // 2. Push back only if merged differs from remote (or remote was empty)
+        if (push && mergedFp !== beforeRemoteFp) {
+          const payload = getSyncPayload(store);
+          const patchRes = await fetch(`${apiBase}/gists/${encodeURIComponent(syncCfg.gistId)}`, {
+            method: 'PATCH',
+            headers,
+            body: JSON.stringify({
+              files: {
+                [GIST_FILENAME]: { content: JSON.stringify(payload) },
+              },
+            }),
+          });
+          if (!patchRes.ok) {
+            throw new Error(patchRes.status === 401 || patchRes.status === 403 ? '密钥无写入权限（请勾选 gist 权限）' : `上传失败 HTTP ${patchRes.status}`);
+          }
+        }
+
+        syncState.status = 'ok';
+        syncState.dirty = false;
+        syncState.lastSyncAt = Date.now();
+        const nowStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        syncState.msg = `已于 ${nowStr} 与云端同步`;
+        updateSyncBadge();
+        if (!silent) showToast('✅ 云端进度同步成功');
+        return true;
+      } catch (err) {
+        syncState.status = 'error';
+        syncState.msg = `同步失败：${err.message || '网络异常'}`;
+        updateSyncBadge();
+        if (!silent) showToast(`⚠️ ${syncState.msg}`, 4000);
+        return false;
+      } finally {
+        syncState.inFlight = false;
+      }
+    }
+
+    function scheduleCloudPush() {
+      if (!isSyncEnabled()) return;
+      syncState.dirty = true;
+      updateSyncBadge();
+      clearTimeout(syncTimer);
+      syncTimer = setTimeout(() => {
+        syncWithCloud({ push: true, silent: true });
+      }, 1200);
+    }
+
+    function saveStore({ sync = false } = {}) {
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(store)); } catch {}
+      if (sync) scheduleCloudPush();
+    }
+
+    function buildSyncShareLink() {
+      const json = JSON.stringify({ g: syncCfg.gistId, t: syncCfg.token });
+      const b64 = btoa(unescape(encodeURIComponent(json))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      return `${location.origin}${location.pathname}#sync=${b64}`;
+    }
+
+    function parseInitHash() {
+      const h = location.hash || '';
+      if (h.startsWith('#sync=')) {
+        try {
+          const b64 = h.slice(6).replace(/-/g, '+').replace(/_/g, '/');
+          const decoded = JSON.parse(decodeURIComponent(escape(atob(b64))));
+          if (decoded?.g && decoded?.t) {
+            saveSyncCfg({ gistId: decoded.g, token: decoded.t });
+            history.replaceState(null, '', location.pathname + location.search);
+            showToast('✅ 个人云同步已激活！以后直接用原网址打开即可自动同步', 4500);
+            return 'activated';
+          }
+        } catch {}
+      } else if (h.startsWith('#setup=')) {
+        const gid = h.slice(7).trim();
+        if (gid) {
+          history.replaceState(null, '', location.pathname + location.search);
+          return { setupGistId: gid };
+        }
+      }
+      return null;
     }
 
     function applyTheme() {
@@ -586,16 +928,20 @@
         // Answered correctly -> mastered, remove from wrongIds
         store.wrongIds = store.wrongIds.filter((id) => id !== qId);
       }
-      saveStore();
+      saveStore({ sync: true });
     }
 
     function toggleBookmark(qId) {
+      const now = Date.now();
+      if (!store.bookmarkOps) store.bookmarkOps = {};
       if (store.bookmarks.includes(qId)) {
         store.bookmarks = store.bookmarks.filter((id) => id !== qId);
+        store.bookmarkOps[qId] = { starred: false, at: now };
       } else {
         store.bookmarks.push(qId);
+        store.bookmarkOps[qId] = { starred: true, at: now };
       }
-      saveStore();
+      saveStore({ sync: true });
       render();
     }
 
@@ -968,20 +1314,51 @@
       });
     }
 
-    function openBackupModal() {
+    function openBackupModal(prefillGistId = '') {
       const root = document.getElementById('modal-root');
       const jsonStr = JSON.stringify(store);
+      const enabled = isSyncEnabled();
+      const statusCls = syncState.status === 'ok' ? 'sync-status-ok' : syncState.status === 'error' ? 'sync-status-err' : 'sync-status-busy';
+      const gistVal = syncCfg.gistId || prefillGistId || '';
+      const tokenVal = syncCfg.token || '';
+
       root.innerHTML = `
         <div class="modal-backdrop" id="bak-backdrop">
           <div class="modal-sheet" onclick="event.stopPropagation()">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-              <strong style="font-size:16px;">💾 进度备份与迁移（换设备用）</strong>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+              <strong style="font-size:16px;">☁️ 云同步与进度备份</strong>
               <button class="icon-btn" id="close-modal">✕ 关闭</button>
             </div>
-            <p style="font-size:13px;color:var(--text-muted);margin:0 0 10px;">复制下面的备份码发给另一台设备粘贴导入，即可同步错题本、收藏和刷题记录。</p>
-            <textarea id="bak-text" class="subj-note" style="min-height:110px;font-family:monospace;font-size:12px;">${escapeHtml(jsonStr)}</textarea>
+
+            <div class="sync-box">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                <strong style="font-size:14px;">☁️ 个人多设备自动云同步（可选，不影响他人）</strong>
+                ${enabled ? `<span class="${statusCls}" style="font-size:12px;font-weight:700;">${escapeHtml(syncState.msg || '已开启')}</span>` : `<span style="font-size:12px;color:var(--text-muted);">未开启（纯本地模式）</span>`}
+              </div>
+              <p style="font-size:12px;color:var(--text-muted);margin:0 0 8px;">
+                配置仅保存在你当前设备，每台设备配一次后即自动生效，手机/平板/电脑实时合并进度。
+                ${!enabled ? `<a href="https://github.com/settings/tokens/new?scopes=gist&description=semi-quiz-sync" target="_blank" rel="noopener" style="color:var(--primary);font-weight:600;">去 GitHub 生成仅限 gist 的密钥 →</a>` : ''}
+              </p>
+              <label style="display:block;font-size:12px;font-weight:600;color:var(--text-muted);">私密存档 Gist ID
+                <input id="inp-gist-id" class="sync-input" type="text" value="${escapeHtml(gistVal)}" placeholder="粘贴你的私密 Gist ID" />
+              </label>
+              <label style="display:block;font-size:12px;font-weight:600;color:var(--text-muted);margin-top:8px;">GitHub 同步密钥（仅需 gist 权限）
+                <input id="inp-gist-token" class="sync-input" type="password" value="${escapeHtml(tokenVal)}" placeholder="粘贴 ghp_ 开头的密钥" />
+              </label>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+                <button class="btn btn-primary btn-sm" id="btn-save-sync">${enabled ? '💾 更新配置并同步' : '☁️ 启用自动云同步'}</button>
+                ${enabled ? `<button class="btn btn-soft btn-sm" id="btn-sync-now">🔄 立即同步</button>` : ''}
+                ${enabled ? `<button class="btn btn-success btn-sm" id="btn-copy-sync-link">🔗 复制专属激活链接</button>` : ''}
+                ${enabled ? `<button class="btn btn-outline btn-sm" id="btn-disable-sync" style="color:var(--danger)">关闭云同步</button>` : ''}
+              </div>
+              ${enabled ? `<p style="font-size:11.5px;color:var(--text-muted);margin:8px 0 0;">提示：点「复制专属激活链接」发到自己的手机/平板微信点开一次，那台设备就自动配好了（含你的私人密钥，请勿转发给别人）。</p>` : ''}
+            </div>
+
+            <strong style="font-size:14px;display:block;margin-bottom:6px;">💾 手动备份码（免账号）</strong>
+            <p style="font-size:12px;color:var(--text-muted);margin:0 0 8px;">未开云同步时，可复制下面的备份码发给另一台设备粘贴导入。</p>
+            <textarea id="bak-text" class="subj-note" style="min-height:90px;font-family:monospace;font-size:12px;">${escapeHtml(jsonStr)}</textarea>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button class="btn btn-primary btn-sm" id="btn-copy-bak">📋 复制备份码</button>
+              <button class="btn btn-outline btn-sm" id="btn-copy-bak">📋 复制备份码</button>
               <button class="btn btn-soft btn-sm" id="btn-import-bak">📥 导入上面内容</button>
               <button class="btn btn-outline btn-sm" id="btn-reset-all" style="color:var(--danger)">🗑 清空全部记录</button>
             </div>
@@ -990,6 +1367,53 @@
       `;
       document.getElementById('bak-backdrop').onclick = () => (root.innerHTML = '');
       document.getElementById('close-modal').onclick = () => (root.innerHTML = '');
+
+      document.getElementById('btn-save-sync').onclick = async () => {
+        const gid = document.getElementById('inp-gist-id').value.trim();
+        const tok = document.getElementById('inp-gist-token').value.trim();
+        if (!gid || !tok) {
+          alert('请同时填写 Gist ID 和 GitHub 同步密钥。');
+          return;
+        }
+        saveSyncCfg({ gistId: gid, token: tok });
+        const ok = await syncWithCloud({ push: true, silent: false });
+        if (ok) {
+          openBackupModal(); // refresh modal to show copy-activation-link button
+        }
+      };
+
+      const syncNowBtn = document.getElementById('btn-sync-now');
+      if (syncNowBtn) {
+        syncNowBtn.onclick = async () => {
+          await syncWithCloud({ push: true, silent: false });
+          openBackupModal();
+        };
+      }
+
+      const copyLinkBtn = document.getElementById('btn-copy-sync-link');
+      if (copyLinkBtn) {
+        copyLinkBtn.onclick = async () => {
+          const link = buildSyncShareLink();
+          try {
+            await navigator.clipboard.writeText(link);
+            showToast('✅ 已复制专属激活链接！发到自己手机/平板点开即可生效', 4000);
+          } catch {
+            prompt('复制下面的专属激活链接（请勿转发他人）：', link);
+          }
+        };
+      }
+
+      const disableBtn = document.getElementById('btn-disable-sync');
+      if (disableBtn) {
+        disableBtn.onclick = () => {
+          if (!confirm('确定在本机关闭云同步吗？本机已有刷题记录会保留。')) return;
+          saveSyncCfg({ gistId: '', token: '' });
+          syncState = { status: 'idle', msg: '', lastSyncAt: 0, dirty: false, inFlight: false };
+          updateSyncBadge();
+          openBackupModal();
+        };
+      }
+
       document.getElementById('btn-copy-bak').onclick = () => {
         navigator.clipboard?.writeText(document.getElementById('bak-text').value);
         alert('已复制备份码！');
@@ -999,7 +1423,7 @@
           const parsed = JSON.parse(document.getElementById('bak-text').value);
           if (!parsed || typeof parsed !== 'object') throw new Error();
           store = { ...loadStore(), ...parsed };
-          saveStore();
+          saveStore({ sync: true });
           applyTheme();
           root.innerHTML = '';
           render();
@@ -1010,8 +1434,9 @@
       };
       document.getElementById('btn-reset-all').onclick = () => {
         if (confirm('确定清空所有刷题记录、错题本和收藏吗？')) {
-          localStorage.removeItem(STORAGE_KEY);
-          store = loadStore();
+          const now = Date.now();
+          store = { ...loadStore(), records: {}, wrongIds: [], bookmarks: [], bookmarkOps: {}, subjNotes: {}, noteUpdatedAt: {}, deletedAt: {}, clearedAt: now };
+          saveStore({ sync: true });
           applyTheme();
           root.innerHTML = '';
           render();
@@ -1025,7 +1450,7 @@
           store.theme = store.theme === 'dark' ? 'light' : 'dark';
           saveStore(); applyTheme(); render();
         };
-        document.getElementById('btn-backup').onclick = openBackupModal;
+        document.getElementById('btn-backup').onclick = () => openBackupModal();
         document.querySelectorAll('[data-source]').forEach((b) => {
           b.onclick = () => { store.filterSource = b.dataset.source; saveStore(); render(); };
         });
@@ -1058,10 +1483,15 @@
           btn.onclick = () => {
             const ch = DATA.chapters.find((c) => c.id === btn.dataset.ch);
             if (!confirm(`确定重置「${ch.title}」的刷题记录吗？重置后本章所有题目会重新出现。`)) return;
+            const now = Date.now();
+            if (!store.deletedAt) store.deletedAt = {};
             const ids = new Set(ch.questions.map((q) => q.id));
-            for (const id of ids) delete store.records[id];
+            for (const id of ids) {
+              delete store.records[id];
+              store.deletedAt[id] = now;
+            }
             store.wrongIds = store.wrongIds.filter((id) => !ids.has(id));
-            saveStore();
+            saveStore({ sync: true });
             render();
           };
         });
@@ -1180,7 +1610,9 @@
         if (noteEl) {
           noteEl.oninput = () => {
             store.subjNotes[q.id] = noteEl.value;
-            saveStore();
+            if (!store.noteUpdatedAt) store.noteUpdatedAt = {};
+            store.noteUpdatedAt[q.id] = Date.now();
+            saveStore({ sync: true });
           };
         }
         const subjOk = document.getElementById('btn-subj-ok');
@@ -1240,9 +1672,28 @@
       else if (view === 'quiz') app.innerHTML = renderQuiz();
       else if (view === 'summary') app.innerHTML = renderSummary();
       bindEvents();
+      updateSyncBadge();
     }
 
+    const initHashResult = parseInitHash();
     render();
+    if (initHashResult && typeof initHashResult === 'object' && initHashResult.setupGistId) {
+      openBackupModal(initHashResult.setupGistId);
+    } else if (isSyncEnabled()) {
+      syncWithCloud({ push: true, silent: true });
+    }
+
+    // Re-sync when switching back to this tab or coming back online
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && isSyncEnabled()) {
+        if (syncState.dirty || Date.now() - syncState.lastSyncAt > 15000) {
+          syncWithCloud({ push: true, silent: true });
+        }
+      }
+    });
+    window.addEventListener('online', () => {
+      if (isSyncEnabled()) syncWithCloud({ push: true, silent: true });
+    });
   })();
   </script>
 </body>
