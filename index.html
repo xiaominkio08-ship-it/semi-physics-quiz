@@ -282,6 +282,17 @@
     .blank-input:focus { border-color: var(--primary); }
     .blank-input.correct { border-color: var(--success); background: var(--success-soft); }
     .blank-input.wrong { border-color: var(--danger); background: var(--danger-soft); }
+    .blank-input.locked { opacity: 0.88; font-weight: 600; color: var(--success); }
+    .blank-skip-tip {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      font-size: 12.5px; color: var(--success); background: var(--success-soft);
+      border: 1px solid var(--success); border-radius: 10px;
+      padding: 8px 12px; margin-bottom: 10px; font-weight: 600;
+    }
+    .blank-unlock-btn {
+      font-size: 12px; font-weight: 700; color: var(--primary);
+      text-decoration: underline; padding: 2px 4px;
+    }
 
     /* Subjective */
     .subj-note {
@@ -563,6 +574,7 @@
         noteUpdatedAt: {}, // qId -> ts
         subjImgMeta: {}, // imgId -> { id, qId, addedAt, updatedAt, kind, gistFile }
         subjImgDeleted: {}, // imgId -> ts
+        blankMastered: {}, // qId -> { values: { [idx]: str }, updatedAt: ts }
         deletedAt: {}, // qId -> ts (per-question reset)
         clearedAt: 0, // ts (full reset)
       };
@@ -996,6 +1008,7 @@
         noteUpdatedAt: s.noteUpdatedAt || {},
         subjImgMeta: s.subjImgMeta || {},
         subjImgDeleted: s.subjImgDeleted || {},
+        blankMastered: s.blankMastered || {},
         deletedAt: s.deletedAt || {},
         clearedAt: s.clearedAt || 0,
       };
@@ -1132,6 +1145,31 @@
         }
       }
 
+      // Merge partially mastered multi-blank progress
+      const blankMastered = {};
+      const allBmBlankKeys = new Set([
+        ...Object.keys(local.blankMastered || {}),
+        ...Object.keys(remote.blankMastered || {}),
+      ]);
+      for (const qId of allBmBlankKeys) {
+        if (records[qId]?.correct) continue;
+        const cut = Math.max(maxCleared, Number(deletedAt[qId] || 0));
+        const lb = local.blankMastered?.[qId];
+        const rb = remote.blankMastered?.[qId];
+        const lt = Number(lb?.updatedAt || 0);
+        const rt = Number(rb?.updatedAt || 0);
+        const mergedVals = {};
+        if (lb?.values && lt > cut) Object.assign(mergedVals, lb.values);
+        if (rb?.values && rt > cut) {
+          for (const [idx, val] of Object.entries(rb.values)) {
+            if (mergedVals[idx] === undefined || rt >= lt) mergedVals[idx] = val;
+          }
+        }
+        if (Object.keys(mergedVals).length > 0) {
+          blankMastered[qId] = { values: mergedVals, updatedAt: Math.max(lt, rt) };
+        }
+      }
+
       return {
         ...local,
         records,
@@ -1142,6 +1180,7 @@
         noteUpdatedAt,
         subjImgMeta,
         subjImgDeleted,
+        blankMastered,
         deletedAt,
         clearedAt: maxCleared,
       };
@@ -1155,6 +1194,7 @@
         subjNotes: s.subjNotes || {},
         subjImgMeta: s.subjImgMeta || {},
         subjImgDeleted: s.subjImgDeleted || {},
+        blankMastered: s.blankMastered || {},
         deletedAt: s.deletedAt || {},
         clearedAt: s.clearedAt || 0,
       });
@@ -1440,13 +1480,41 @@
       });
       if (store.shuffleQ) qList = shuffleArr(qList);
 
+      const initAnswers = {};
+      const initLockedBlanks = {};
+      if (mode === 'practice' && store.skipMastered) {
+        for (const q of qList) {
+          if (q.type === '填空题' && q.blanks && q.blanks.length > 1 && !isMastered(q.id)) {
+            const bm = store.blankMastered?.[q.id];
+            if (bm?.values) {
+              const validEntries = Object.entries(bm.values).filter(([idx, val]) => {
+                const i = Number(idx);
+                return Number.isInteger(i) && i >= 0 && i < q.blanks.length && matchBlank(val, q.blanks[i]);
+              });
+              if (validEntries.length > 0 && validEntries.length < q.blanks.length) {
+                const arr = new Array(q.blanks.length).fill('');
+                const locked = new Set();
+                for (const [idx, val] of validEntries) {
+                  const i = Number(idx);
+                  arr[i] = val;
+                  locked.add(i);
+                }
+                initAnswers[q.id] = arr;
+                initLockedBlanks[q.id] = locked;
+              }
+            }
+          }
+        }
+      }
+
       session = {
         title,
         mode, // 'practice' | 'exam'
         sourceKey,
         questions: qList,
         idx: 0,
-        answers: {}, // qId -> user selection (string[] for choice/tf, string[] for blanks, 'ok'|'bad' for subj)
+        answers: initAnswers, // qId -> user selection (string[] for choice/tf, string[] for blanks, 'ok'|'bad' for subj)
+        lockedBlanks: initLockedBlanks, // qId -> Set(blankIdx) pre-mastered in earlier attempts
         revealed: {}, // qId -> bool (true after checking in practice mode or after exam submit)
         results: {}, // qId -> bool (correct or not)
         refOpen: {}, // qId -> bool (for subjective reference answer collapse)
@@ -1501,6 +1569,27 @@
         return userVal === 'ok';
       }
       return false;
+    }
+
+    function recordBlankProgress(q, userVal, isAllOk) {
+      if (q.type !== '填空题' || !q.blanks || q.blanks.length <= 1) return;
+      if (!store.blankMastered) store.blankMastered = {};
+      if (isAllOk) {
+        delete store.blankMastered[q.id];
+        return;
+      }
+      const arr = Array.isArray(userVal) ? userVal : [];
+      const rightMap = {};
+      q.blanks.forEach((alts, i) => {
+        if (matchBlank(arr[i], alts)) {
+          rightMap[i] = String(arr[i] || alts[0] || '').trim();
+        }
+      });
+      if (Object.keys(rightMap).length > 0) {
+        store.blankMastered[q.id] = { values: rightMap, updatedAt: Date.now() };
+      } else if (!session?.lockedBlanks?.[q.id]?.size) {
+        delete store.blankMastered[q.id];
+      }
     }
 
     function recordOutcome(qId, isCorrect) {
@@ -1687,21 +1776,38 @@
         }
       } else if (q.type === '填空题') {
         const vals = Array.isArray(userAns) ? userAns : [];
+        const lockedSet = !isExam ? session.lockedBlanks?.[q.id] : null;
+        const lockedCnt = lockedSet ? lockedSet.size : 0;
+        const remainCnt = (q.blanks || []).length - lockedCnt;
+        const skipTipHtml = !isRev && lockedCnt > 0
+          ? `
+            <div class="blank-skip-tip">
+              <span>✨ 已跳过之前答对的 ${lockedCnt} 空，只需填剩余 ${remainCnt} 空</span>
+              <button class="blank-unlock-btn" id="btn-unlock-blanks" type="button">重填全部空</button>
+            </div>
+          `
+          : '';
         const rows = (q.blanks || []).map((alts, i) => {
           const val = vals[i] || '';
+          const isLocked = !isRev && !!(lockedSet && lockedSet.has(i));
           let cls = 'blank-input';
-          if (isRev) {
+          if (isLocked) {
+            cls += ' correct locked';
+          } else if (isRev) {
             const ok = matchBlank(val, alts);
             cls += ok ? ' correct' : ' wrong';
           }
+          const labelHtml = isLocked
+            ? `<span class="blank-label" style="color:var(--success)">✅ 填空 ${i + 1}</span>`
+            : `<span class="blank-label">填空 ${i + 1}</span>`;
           return `
             <div class="blank-row">
-              <span class="blank-label">填空 ${i + 1}</span>
-              <input class="${cls}" type="text" data-blank="${i}" value="${escapeHtml(val)}" placeholder="请输入第 ${i + 1} 空答案" ${isRev ? 'disabled' : ''} />
+              ${labelHtml}
+              <input class="${cls}" type="text" data-blank="${i}" value="${escapeHtml(val)}" placeholder="${isLocked ? '' : `请输入第 ${i + 1} 空答案`}" ${(isRev || isLocked) ? 'disabled' : ''} />
             </div>
           `;
         }).join('');
-        interactiveHtml = `<div class="blanks-wrap">${rows}</div>`;
+        interactiveHtml = `${skipTipHtml}<div class="blanks-wrap">${rows}</div>`;
         if (!isRev && !isExam) {
           interactiveHtml += `<button class="btn btn-primary" id="btn-check-blanks" style="width:100%">核对填空答案</button>`;
         }
@@ -1775,10 +1881,20 @@
           ansText = q.blanks.map((alts, i) => `(${i + 1}) ${alts.join(' / ')}`).join('； ');
         }
 
+        let partialBlankTip = '';
+        if (q.type === '填空题' && !isOk && q.blanks && q.blanks.length > 1) {
+          const vals = Array.isArray(userAns) ? userAns : [];
+          const rightCnt = q.blanks.filter((alts, i) => matchBlank(vals[i], alts)).length;
+          if (rightCnt > 0 && rightCnt < q.blanks.length) {
+            partialBlankTip = `<div style="margin-top:8px;color:var(--success);font-weight:600;">✨ 已记住你答对的 ${rightCnt} 空，下次再进本题只需重填答错的 ${q.blanks.length - rightCnt} 空！</div>`;
+          }
+        }
+
         feedbackHtml = `
           <div class="feedback-box ${isOk ? 'ok' : 'bad'}">
             <div class="feedback-title">${isOk ? '✅ 回答正确！' : '❌ 回答有误（已加入错题本）'}</div>
             <div><strong>正确答案：</strong>${escapeHtml(ansText)}</div>
+            ${partialBlankTip}
             ${q.remark ? `<div style="margin-top:8px;"><strong>解析：</strong><br/>${renderRichText(q.remark)}</div>` : ''}
             ${q.type === '填空题' && !isOk ? `<div style="margin-top:10px;"><button class="btn btn-outline btn-sm" id="btn-override-ok">我写的意思一样，手动标为答对</button></div>` : ''}
           </div>
@@ -1892,6 +2008,7 @@
         const ok = checkAnswer(q, session.answers[q.id]);
         session.results[q.id] = ok;
         if (session.answers[q.id] !== undefined) {
+          recordBlankProgress(q, session.answers[q.id], ok);
           recordOutcome(q.id, ok);
         }
       }
@@ -2315,7 +2432,7 @@
       document.getElementById('btn-reset-all').onclick = async () => {
         if (confirm('确定清空所有刷题记录、错题本、收藏和手写图片吗？')) {
           const now = Date.now();
-          store = { ...loadStore(), records: {}, wrongIds: [], bookmarks: [], bookmarkOps: {}, subjNotes: {}, noteUpdatedAt: {}, subjImgMeta: {}, subjImgDeleted: {}, deletedAt: {}, clearedAt: now };
+          store = { ...loadStore(), records: {}, wrongIds: [], bookmarks: [], bookmarkOps: {}, subjNotes: {}, noteUpdatedAt: {}, subjImgMeta: {}, subjImgDeleted: {}, blankMastered: {}, deletedAt: {}, clearedAt: now };
           await MediaDB.clear();
           saveStore({ sync: true });
           applyTheme();
@@ -2369,6 +2486,7 @@
             const ids = new Set(ch.questions.map((q) => q.id));
             for (const id of ids) {
               delete store.records[id];
+              if (store.blankMastered) delete store.blankMastered[id];
               store.deletedAt[id] = now;
             }
             store.wrongIds = store.wrongIds.filter((id) => !ids.has(id));
@@ -2459,19 +2577,36 @@
         }
 
         // Blanks
-        document.querySelectorAll('[data-blank]').forEach((inp) => {
+        const editableBlanks = [...document.querySelectorAll('[data-blank]:not(:disabled)')];
+        editableBlanks.forEach((inp, pos) => {
           inp.oninput = () => {
             const idx = Number(inp.dataset.blank);
             if (!Array.isArray(session.answers[q.id])) session.answers[q.id] = [];
             session.answers[q.id][idx] = inp.value;
           };
+          inp.onkeydown = (e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              if (pos < editableBlanks.length - 1) editableBlanks[pos + 1].focus();
+              else document.getElementById('btn-check-blanks')?.click();
+            }
+          };
         });
+        const unlockBtn = document.getElementById('btn-unlock-blanks');
+        if (unlockBtn) {
+          unlockBtn.onclick = () => {
+            if (session.lockedBlanks) delete session.lockedBlanks[q.id];
+            session.answers[q.id] = [];
+            render();
+          };
+        }
         const blankBtn = document.getElementById('btn-check-blanks');
         if (blankBtn) {
           blankBtn.onclick = () => {
             session.revealed[q.id] = true;
             const ok = checkAnswer(q, session.answers[q.id]);
             session.results[q.id] = ok;
+            recordBlankProgress(q, session.answers[q.id], ok);
             recordOutcome(q.id, ok);
             render();
           };
@@ -2481,6 +2616,7 @@
           overrideBtn.onclick = () => {
             session.results[q.id] = true;
             store.wrongIds = store.wrongIds.filter((id) => id !== q.id);
+            if (store.blankMastered) delete store.blankMastered[q.id];
             recordOutcome(q.id, true);
             render();
           };
