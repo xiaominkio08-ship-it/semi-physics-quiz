@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
   <title>半导体物理 · 章节刷题</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>" />
+  <link rel="stylesheet" href="assets/katex/katex.min.css" />
   <style>
     :root {
       --bg: #f5f7fb;
@@ -525,6 +526,22 @@
     .summary-score { font-size: 42px; font-weight: 800; color: var(--primary); text-align: center; margin: 10px 0; }
     .summary-sub { text-align: center; color: var(--text-muted); margin-bottom: 18px; }
 
+    /* KaTeX math typography */
+    .katex { font-size: 1.05em; line-height: 1.3; }
+    .katex-display {
+      margin: 10px 0 !important;
+      padding: 4px 2px;
+      overflow-x: auto;
+      overflow-y: hidden;
+      -webkit-overflow-scrolling: touch;
+    }
+    .katex-display > .katex { font-size: 1.12em; }
+    .ref-solution .katex-display {
+      background: var(--bg);
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+
     .hidden { display: none !important; }
 
     @media (max-width: 560px) {
@@ -539,6 +556,7 @@
   <div id="modal-root"></div>
   <div id="lightbox-root"></div>
 
+  <script src="assets/katex/katex.min.js"></script>
   <script src="data/questions.js"></script>
   <script>
   (function () {
@@ -616,7 +634,7 @@
 
     let store = loadStore();
     let syncCfg = loadSyncCfg();
-    let syncState = { status: 'idle', msg: '', lastSyncAt: 0, dirty: false, inFlight: false };
+    let syncState = { status: 'idle', msg: '', lastSyncAt: 0, dirty: false, inFlight: false, pendingAfterFlight: false };
     let syncTimer = null;
 
     // IndexedDB for local large image storage (photos & handwritten drawings)
@@ -1201,7 +1219,11 @@
     }
 
     async function syncWithCloud({ push = true, silent = true } = {}) {
-      if (!isSyncEnabled() || syncState.inFlight) return false;
+      if (!isSyncEnabled()) return false;
+      if (syncState.inFlight) {
+        if (push) syncState.pendingAfterFlight = true;
+        return false;
+      }
       syncState.inFlight = true;
       syncState.status = 'syncing';
       syncState.msg = '正在同步云端进度...';
@@ -1329,6 +1351,10 @@
         return false;
       } finally {
         syncState.inFlight = false;
+        if (syncState.pendingAfterFlight) {
+          syncState.pendingAfterFlight = false;
+          scheduleCloudPush();
+        }
       }
     }
 
@@ -1336,6 +1362,10 @@
       if (!isSyncEnabled()) return;
       syncState.dirty = true;
       updateSyncBadge();
+      if (syncState.inFlight) {
+        syncState.pendingAfterFlight = true;
+        return;
+      }
       clearTimeout(syncTimer);
       syncTimer = setTimeout(() => {
         syncWithCloud({ push: true, silent: true });
@@ -1404,16 +1434,51 @@
 
     function renderRichText(text) {
       if (!text) return '';
-      // Split by image markdown tokens
-      const tokens = text.split(/(!\[图片\]\([^)]+\))/g);
-      const htmlParts = tokens.map((tok) => {
+      // Keep double newlines for block diagrams, but collapse stray single newlines wrapping inline formula images
+      let normalized = String(text);
+      for (let pass = 0; pass < 3; pass++) {
+        normalized = normalized
+          .replace(/([^\n])\n[ \t]*(!\[图片\]\([^)]+\))[ \t]*\n([^\n])/g, '$1 $2 $3')
+          .replace(/([^\n])\n[ \t]*(!\[图片\]\([^)]+\))[ \t]*([，。；：,.;:?？!！])/g, '$1 $2$3');
+      }
+      normalized = normalized.replace(/([^\n])\n[ \t]*(!\[图片\]\([^)]+\))(?![\s]*\n)/g, '$1 $2');
+
+      const tokens = normalized.split(/(!\[图片\]\([^)]+\)|\$\$[\s\S]+?\$\$|\$[^$\n]+?\$)/g);
+      const isDisplayTok = (t) => !!(t && t.startsWith('$$') && t.endsWith('$$') && t.length > 4);
+
+      const htmlParts = tokens.map((tok, i) => {
+        if (!tok) return '';
         const im = tok.match(/^!\[图片\]\(([^)]+)\)$/);
         if (im) {
           const src = escapeHtml(im[1]);
           return `<img class="q-img inline-formula" src="${src}" alt="题目配图" loading="lazy" onload="window.__classifyImg(this)" onclick="window.__openLightbox(this)" />`;
         }
-        let s = escapeHtml(tok);
-        // Subscripts _(x) and superscripts ^(x)
+        if (isDisplayTok(tok)) {
+          const expr = tok.slice(2, -2).trim();
+          if (window.katex && expr) {
+            try {
+              return window.katex.renderToString(expr, { displayMode: true, throwOnError: false, strict: false });
+            } catch {}
+          }
+          return `<div style="text-align:center;margin:8px 0;font-family:serif;">${escapeHtml(expr)}</div>`;
+        }
+        if (tok.startsWith('$') && tok.endsWith('$') && tok.length > 2) {
+          const expr = tok.slice(1, -1).trim();
+          if (window.katex && expr) {
+            try {
+              return window.katex.renderToString(expr, { displayMode: false, throwOnError: false, strict: false });
+            } catch {}
+          }
+          return escapeHtml(expr);
+        }
+
+        let plain = tok;
+        // Trim one adjacent newline around $$...$$ display equations so spacing stays balanced
+        if (isDisplayTok(tokens[i - 1])) plain = plain.replace(/^\n/, '');
+        if (isDisplayTok(tokens[i + 1])) plain = plain.replace(/\n$/, '');
+
+        let s = escapeHtml(plain);
+        // Fallback subscripts _(x) and superscripts ^(x)
         s = s.replace(/_\(([^)]+)\)/g, '<sub>$1</sub>');
         s = s.replace(/\^\(([^)]+)\)/g, '<sup>$1</sup>');
         // Bold **text**
@@ -1489,7 +1554,10 @@
             if (bm?.values) {
               const validEntries = Object.entries(bm.values).filter(([idx, val]) => {
                 const i = Number(idx);
-                return Number.isInteger(i) && i >= 0 && i < q.blanks.length && matchBlank(val, q.blanks[i]);
+                if (!Number.isInteger(i) || i < 0 || i >= q.blanks.length) return false;
+                const grp = (q.unorderedGroups || []).find((g) => g.includes(i));
+                if (grp) return grp.some((gi) => matchBlank(val, q.blanks[gi]));
+                return matchBlank(val, q.blanks[i]);
               });
               if (validEntries.length > 0 && validEntries.length < q.blanks.length) {
                 const arr = new Array(q.blanks.length).fill('');
@@ -1554,6 +1622,44 @@
       });
     }
 
+    function permutations(arr) {
+      if (arr.length <= 1) return [arr];
+      const out = [];
+      for (let i = 0; i < arr.length; i++) {
+        const rest = arr.slice(0, i).concat(arr.slice(i + 1));
+        for (const p of permutations(rest)) out.push([arr[i], ...p]);
+      }
+      return out;
+    }
+
+    function evaluateBlanks(q, userVal) {
+      const blanks = q.blanks || [];
+      const arr = Array.isArray(userVal) ? userVal : [];
+      const flags = blanks.map((alts, i) => matchBlank(arr[i], alts));
+      for (const grp of q.unorderedGroups || []) {
+        if (!Array.isArray(grp) || grp.length < 2 || grp.length > 5) continue;
+        let bestMatches = -1;
+        let bestFlags = null;
+        for (const perm of permutations(grp)) {
+          let m = 0;
+          const cur = [];
+          for (let k = 0; k < grp.length; k++) {
+            const ok = matchBlank(arr[grp[k]], blanks[perm[k]]);
+            cur.push(ok);
+            if (ok) m++;
+          }
+          if (m > bestMatches) {
+            bestMatches = m;
+            bestFlags = cur;
+          }
+        }
+        if (bestFlags) {
+          grp.forEach((slotIdx, k) => { flags[slotIdx] = bestFlags[k]; });
+        }
+      }
+      return flags;
+    }
+
     function checkAnswer(q, userVal) {
       if (q.type === '单选题' || q.type === '判断题' || q.type === '多选题') {
         const chosen = [...(userVal || [])].sort();
@@ -1561,9 +1667,8 @@
         return chosen.length === target.length && chosen.every((v, i) => v === target[i]);
       }
       if (q.type === '填空题') {
-        const arr = userVal || [];
         if (!q.blanks || !q.blanks.length) return false;
-        return q.blanks.every((alts, i) => matchBlank(arr[i], alts));
+        return evaluateBlanks(q, userVal).every(Boolean);
       }
       if (q.type === '主观题') {
         return userVal === 'ok';
@@ -1579,11 +1684,10 @@
         return;
       }
       const arr = Array.isArray(userVal) ? userVal : [];
+      const flags = evaluateBlanks(q, arr);
       const rightMap = {};
-      q.blanks.forEach((alts, i) => {
-        if (matchBlank(arr[i], alts)) {
-          rightMap[i] = String(arr[i] || alts[0] || '').trim();
-        }
+      flags.forEach((ok, i) => {
+        if (ok) rightMap[i] = String(arr[i] || q.blanks[i]?.[0] || '').trim();
       });
       if (Object.keys(rightMap).length > 0) {
         store.blankMastered[q.id] = { values: rightMap, updatedAt: Date.now() };
@@ -1787,6 +1891,7 @@
             </div>
           `
           : '';
+        const blankFlags = isRev ? evaluateBlanks(q, vals) : null;
         const rows = (q.blanks || []).map((alts, i) => {
           const val = vals[i] || '';
           const isLocked = !isRev && !!(lockedSet && lockedSet.has(i));
@@ -1794,8 +1899,7 @@
           if (isLocked) {
             cls += ' correct locked';
           } else if (isRev) {
-            const ok = matchBlank(val, alts);
-            cls += ok ? ' correct' : ' wrong';
+            cls += blankFlags[i] ? ' correct' : ' wrong';
           }
           const labelHtml = isLocked
             ? `<span class="blank-label" style="color:var(--success)">✅ 填空 ${i + 1}</span>`
@@ -1884,7 +1988,7 @@
         let partialBlankTip = '';
         if (q.type === '填空题' && !isOk && q.blanks && q.blanks.length > 1) {
           const vals = Array.isArray(userAns) ? userAns : [];
-          const rightCnt = q.blanks.filter((alts, i) => matchBlank(vals[i], alts)).length;
+          const rightCnt = evaluateBlanks(q, vals).filter(Boolean).length;
           if (rightCnt > 0 && rightCnt < q.blanks.length) {
             partialBlankTip = `<div style="margin-top:8px;color:var(--success);font-weight:600;">✨ 已记住你答对的 ${rightCnt} 空，下次再进本题只需重填答错的 ${q.blanks.length - rightCnt} 空！</div>`;
           }
@@ -1969,14 +2073,33 @@
     function renderSummary() {
       const qs = session.questions;
       const objQs = qs.filter((q) => q.type !== '主观题');
+      const subjQs = qs.filter((q) => q.type === '主观题');
       let right = 0, wrong = 0, unans = 0;
+      let subjOk = 0, subjBad = 0, subjUnans = 0;
       const wrongList = [];
       for (const q of objQs) {
         if (session.results[q.id] === true) right++;
         else if (session.results[q.id] === false) { wrong++; wrongList.push(q); }
         else unans++;
       }
-      const acc = objQs.length ? Math.round((right / objQs.length) * 100) : 100;
+      for (const q of subjQs) {
+        if (session.results[q.id] === true) subjOk++;
+        else if (session.results[q.id] === false) { subjBad++; wrongList.push(q); }
+        else subjUnans++;
+      }
+
+      let mainScore = '100%';
+      let mainSub = '';
+      if (objQs.length > 0) {
+        mainScore = `${Math.round((right / objQs.length) * 100)}%`;
+        mainSub = `客观题共 ${objQs.length} 题：答对 ${right} 题 · 答错 ${wrong} 题 · 未作答 ${unans} 题`;
+        if (subjQs.length > 0) {
+          mainSub += `<br/>主观题共 ${subjQs.length} 题：已掌握 ${subjOk} 题 · 标记不会 ${subjBad} 题 · 未标记 ${subjUnans} 题`;
+        }
+      } else {
+        mainScore = subjQs.length ? `${Math.round((subjOk / subjQs.length) * 100)}%` : '0%';
+        mainSub = `主观题共 ${subjQs.length} 题：已掌握 ${subjOk} 题 · 标记不会 ${subjBad} 题 · 未标记 ${subjUnans} 题`;
+      }
 
       return `
         <div class="topbar">
@@ -1988,8 +2111,8 @@
         <div class="container">
           <div class="quiz-card" style="text-align:center;">
             <div style="font-size:15px;font-weight:700;color:var(--text-muted)">${escapeHtml(session.title)}</div>
-            <div class="summary-score">${acc}%</div>
-            <div class="summary-sub">客观题共 ${objQs.length} 题：答对 ${right} 题 · 答错 ${wrong} 题 · 未作答 ${unans} 题</div>
+            <div class="summary-score">${mainScore}</div>
+            <div class="summary-sub">${mainSub}</div>
             <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:16px;">
               ${wrongList.length ? `<button class="btn btn-danger" id="btn-retry-wrong">🔥 重刷本次错题 (${wrongList.length})</button>` : ''}
               <button class="btn btn-soft" id="btn-review-all">🔍 回看全部解析</button>
@@ -2282,7 +2405,14 @@
         if (session.revealed[q.id]) {
           cls += session.results[q.id] ? ' ok' : ' bad';
         } else if (session.answers[q.id] !== undefined) {
-          cls += ' answered';
+          if (q.type === '填空题') {
+            const locked = session.lockedBlanks?.[q.id];
+            const ansArr = Array.isArray(session.answers[q.id]) ? session.answers[q.id] : [];
+            const hasUserTyped = ansArr.some((v, idx) => (!locked || !locked.has(idx)) && String(v || '').trim() !== '');
+            if (hasUserTyped) cls += ' answered';
+          } else {
+            cls += ' answered';
+          }
         }
         if (store.bookmarks.includes(q.id)) cls += ' starred';
         return `<button class="${cls}" data-jump="${i}">${i + 1}</button>`;
@@ -2720,7 +2850,7 @@
         const retryBtn = document.getElementById('btn-retry-wrong');
         if (retryBtn) {
           retryBtn.onclick = () => {
-            const wrongQs = session.questions.filter((q) => q.type !== '主观题' && session.results[q.id] === false);
+            const wrongQs = session.questions.filter((q) => session.results[q.id] === false);
             startQuiz({ title: `${session.title} · 错题重刷`, questions: wrongQs, mode: 'practice', sourceKey: 'retry' });
           };
         }
@@ -2729,6 +2859,13 @@
 
     // Keyboard shortcuts on desktop
     window.addEventListener('keydown', (e) => {
+      const lb = document.getElementById('lightbox-root');
+      const md = document.getElementById('modal-root');
+      if (e.key === 'Escape') {
+        if (lb && lb.innerHTML) { lb.innerHTML = ''; return; }
+        if (md && md.innerHTML) { md.innerHTML = ''; return; }
+      }
+      if ((lb && lb.innerHTML) || (md && md.innerHTML)) return;
       if (view !== 'quiz') return;
       if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
       if (e.key === 'ArrowLeft' && session.idx > 0) {
