@@ -521,6 +521,37 @@
     .sync-status-ok { color: var(--success); }
     .sync-status-err { color: var(--danger); }
     .sync-status-busy { color: var(--primary); }
+    .sync-guide {
+      margin: 8px 0 10px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
+      padding: 8px 11px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .sync-guide summary {
+      cursor: pointer;
+      font-weight: 700;
+      color: var(--primary);
+      user-select: none;
+    }
+    .sync-guide ol {
+      margin: 8px 0 4px;
+      padding-left: 18px;
+      line-height: 1.7;
+    }
+    .sync-guide li { margin-bottom: 4px; }
+    .sync-advanced {
+      margin-top: 8px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .sync-advanced summary {
+      cursor: pointer;
+      font-weight: 600;
+      user-select: none;
+    }
 
     /* Summary */
     .summary-score { font-size: 42px; font-weight: 800; color: var(--primary); text-align: center; margin: 10px 0; }
@@ -1216,6 +1247,69 @@
         deletedAt: s.deletedAt || {},
         clearedAt: s.clearedAt || 0,
       });
+    }
+
+    function normalizeGistIdInput(raw) {
+      const s = String(raw || '').trim();
+      const m = s.match(/gist\.github\.com\/(?:[^/\s]+\/)?([a-f0-9]{16,64})/i);
+      return m ? m[1] : s;
+    }
+
+    async function findOrCreateSyncGist(token) {
+      const apiBase = window.__TEST_SYNC_BASE || 'https://api.github.com';
+      const headers = {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/vnd.github+json',
+        'Content-Type': 'application/json',
+      };
+      // 1. Reuse an existing sync gist on this GitHub account if present (prefer secret gists)
+      const listRes = await fetch(`${apiBase}/gists?per_page=100`, {
+        method: 'GET',
+        headers,
+        cache: 'no-store',
+      });
+      if (!listRes.ok) {
+        throw new Error(
+          listRes.status === 401 || listRes.status === 403
+            ? '密钥无效或未勾选 gist 权限'
+            : `读取账号存档列表失败 (HTTP ${listRes.status})`
+        );
+      }
+      const list = await listRes.json();
+      if (Array.isArray(list)) {
+        const matches = list.filter((g) => g && g.id && g.files && Object.prototype.hasOwnProperty.call(g.files, GIST_FILENAME));
+        if (matches.length > 0) {
+          matches.sort((a, b) => {
+            const pubDiff = Number(!!a.public) - Number(!!b.public);
+            if (pubDiff !== 0) return pubDiff;
+            return new Date(b.updated_at || 0).getTime() - new Date(a.updated_at || 0).getTime();
+          });
+          return { gistId: matches[0].id, created: false };
+        }
+      }
+
+      // 2. Otherwise automatically create a private secret gist seeded with current local progress
+      const createRes = await fetch(`${apiBase}/gists`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          description: '半导体物理刷题进度（自动云同步私密存档）',
+          public: false,
+          files: {
+            [GIST_FILENAME]: { content: JSON.stringify(getSyncPayload(store)) },
+          },
+        }),
+      });
+      if (!createRes.ok) {
+        throw new Error(
+          createRes.status === 401 || createRes.status === 403
+            ? '密钥无创建存档权限（请确认已勾选 gist）'
+            : `自动创建私密存档失败 (HTTP ${createRes.status})`
+        );
+      }
+      const created = await createRes.json();
+      if (!created?.id) throw new Error('创建存档成功但未返回 Gist ID');
+      return { gistId: created.id, created: true };
     }
 
     async function syncWithCloud({ push = true, silent = true } = {}) {
@@ -2459,19 +2553,32 @@
 
             <div class="sync-box">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
-                <strong style="font-size:14px;">☁️ 个人多设备自动云同步（可选，不影响他人）</strong>
+                <strong style="font-size:14px;">☁️ 个人多设备自动云同步（可选，每人独立互不影响）</strong>
                 ${enabled ? `<span class="${statusCls}" style="font-size:12px;font-weight:700;">${escapeHtml(syncState.msg || '已开启')}</span>` : `<span style="font-size:12px;color:var(--text-muted);">未开启（纯本地模式）</span>`}
               </div>
               <p style="font-size:12px;color:var(--text-muted);margin:0 0 8px;">
-                配置仅保存在你当前设备，每台设备配一次后即自动生效，手机/平板/电脑实时合并进度。
-                ${!enabled ? `<a href="https://github.com/settings/tokens/new?scopes=gist&description=semi-quiz-sync" target="_blank" rel="noopener" style="color:var(--primary);font-weight:600;">去 GitHub 生成仅限 gist 的密钥 →</a>` : ''}
+                配置仅保存在你当前设备，只需粘贴 GitHub 密钥即可自动建好你的私密存档，手机/平板/电脑实时同步（含手写图）。
+                <a href="https://github.com/settings/tokens/new?scopes=gist&description=semi-quiz-sync" target="_blank" rel="noopener" style="color:var(--primary);font-weight:700;">去 GitHub 一键生成密钥 →</a>
               </p>
-              <label style="display:block;font-size:12px;font-weight:600;color:var(--text-muted);">私密存档 Gist ID
-                <input id="inp-gist-id" class="sync-input" type="text" value="${escapeHtml(gistVal)}" placeholder="粘贴你的私密 Gist ID" />
-              </label>
-              <label style="display:block;font-size:12px;font-weight:600;color:var(--text-muted);margin-top:8px;">GitHub 同步密钥（仅需 gist 权限）
+              ${!enabled ? `
+              <details class="sync-guide">
+                <summary>📖 首次开启 2 步极简教程（点此展开）</summary>
+                <ol>
+                  <li>点上方蓝字打开 GitHub（需登录你自己的账号）→ 把 <strong>Expiration</strong> 改成 <strong>No expiration</strong>（或 90 天）→ 保持已自动勾好的 <strong>gist</strong> 权限不动（其他都不勾）→ 拉到底点绿色 <strong>Generate token</strong> → 复制 <code>ghp_</code> 开头的密钥。</li>
+                  <li>把密钥粘贴到下面输入框，直接点 <strong>☁️ 启用自动云同步</strong> 即可（会自动在你的 GitHub 下创建或匹配私密存档，<strong>不用手动填 ID</strong>）。</li>
+                  <li>同步到自己手机/平板：启用后点 <strong>🔗 复制专属激活链接</strong>，发到自己微信点开一次即生效（含私人密钥，勿转发他人）。</li>
+                </ol>
+              </details>
+              ` : ''}
+              <label style="display:block;font-size:12px;font-weight:600;color:var(--text-muted);">GitHub 同步密钥（仅需 gist 权限）
                 <input id="inp-gist-token" class="sync-input" type="password" value="${escapeHtml(tokenVal)}" placeholder="粘贴 ghp_ 开头的密钥" />
               </label>
+              <details class="sync-advanced" ${enabled || prefillGistId ? 'open' : ''}>
+                <summary>⚙️ ${enabled || prefillGistId ? '当前私密存档 Gist ID' : '高级选项：手动填写 Gist ID（首次使用留空即可，自动创建）'}</summary>
+                <label style="display:block;font-size:12px;font-weight:600;color:var(--text-muted);margin-top:6px;">私密存档 Gist ID（可选）
+                  <input id="inp-gist-id" class="sync-input" type="text" value="${escapeHtml(gistVal)}" placeholder="留空自动创建或匹配已有存档；也可粘贴 Gist ID / 链接" />
+                </label>
+              </details>
               <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
                 <button class="btn btn-primary btn-sm" id="btn-save-sync">${enabled ? '💾 更新配置并同步' : '☁️ 启用自动云同步'}</button>
                 ${enabled ? `<button class="btn btn-soft btn-sm" id="btn-sync-now">🔄 立即同步</button>` : ''}
@@ -2496,16 +2603,49 @@
       document.getElementById('close-modal').onclick = () => (root.innerHTML = '');
 
       document.getElementById('btn-save-sync').onclick = async () => {
-        const gid = document.getElementById('inp-gist-id').value.trim();
+        const saveBtn = document.getElementById('btn-save-sync');
         const tok = document.getElementById('inp-gist-token').value.trim();
-        if (!gid || !tok) {
-          alert('请同时填写 Gist ID 和 GitHub 同步密钥。');
+        let gid = normalizeGistIdInput(document.getElementById('inp-gist-id').value);
+        if (!tok) {
+          alert('请先粘贴 GitHub 同步密钥（ghp_ 开头）。');
           return;
         }
-        saveSyncCfg({ gistId: gid, token: tok });
-        const ok = await syncWithCloud({ push: true, silent: false });
-        if (ok) {
-          openBackupModal(); // refresh modal to show copy-activation-link button
+        const prevCfg = { ...syncCfg };
+        const origLabel = saveBtn.textContent;
+        saveBtn.disabled = true;
+        saveBtn.textContent = gid ? '⏳ 正在同步...' : '⏳ 正在自动配置私密存档...';
+        let autoInfo = null;
+        try {
+          if (!gid) {
+            autoInfo = await findOrCreateSyncGist(tok);
+            gid = autoInfo.gistId;
+            document.getElementById('inp-gist-id').value = gid;
+          }
+          saveSyncCfg({ gistId: gid, token: tok });
+          const ok = await syncWithCloud({ push: true, silent: !!autoInfo });
+          if (ok) {
+            if (autoInfo) {
+              showToast(
+                autoInfo.created
+                  ? '✅ 已自动为你创建私密云存档并开启同步！'
+                  : '✅ 已自动匹配到你已有的云端存档并同步完成！',
+                4200
+              );
+            }
+            openBackupModal(); // refresh modal to show copy-activation-link button
+          } else {
+            saveSyncCfg(prevCfg);
+            updateSyncBadge();
+          }
+        } catch (err) {
+          saveSyncCfg(prevCfg);
+          updateSyncBadge();
+          showToast(`⚠️ ${err.message || '自动配置失败，请检查密钥和网络'}`, 4500);
+        } finally {
+          if (document.body.contains(saveBtn)) {
+            saveBtn.disabled = false;
+            saveBtn.textContent = origLabel;
+          }
         }
       };
 
