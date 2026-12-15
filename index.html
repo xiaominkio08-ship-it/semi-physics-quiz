@@ -144,7 +144,7 @@
 
     /* Quick actions */
     .quick-grid {
-      display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
+      display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;
       margin-bottom: 18px;
     }
     .quick-card {
@@ -185,7 +185,17 @@
     }
     .q-header {
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      flex-wrap: wrap;
       margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border);
+    }
+    .q-header-actions {
+      display: flex; align-items: center; gap: 6px; flex-shrink: 0;
+    }
+    .archive-banner {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      font-size: 12.5px; color: var(--text-muted); background: var(--surface-2);
+      border: 1px dashed var(--border); border-radius: 10px;
+      padding: 8px 12px; margin-bottom: 12px;
     }
     .q-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .badge {
@@ -423,15 +433,31 @@
       box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--primary);
     }
     .draw-canvas-wrap {
-      flex: 1; min-height: 300px; max-height: 62vh;
+      flex: 0 0 auto; height: 56vh; min-height: 320px; max-height: 620px;
       background: #e2e8f0; padding: 8px;
-      display: flex; align-items: center; justify-content: center; overflow: hidden;
+      display: flex; align-items: stretch; justify-content: stretch; overflow: hidden;
+      touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    }
+    .draw-stage {
+      position: relative; flex: 1 1 auto; width: 100%; height: 100%; min-height: 304px;
+      background: #ffffff; border-radius: 8px; overflow: hidden;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.12);
+      touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    }
+    .draw-stage.with-grid {
+      background-image:
+        linear-gradient(to right, #e5e7eb 1px, transparent 1px),
+        linear-gradient(to bottom, #e5e7eb 1px, transparent 1px);
+      background-size: 28px 28px;
     }
     .draw-canvas {
-      width: 100%; height: 100%; max-width: 100%; max-height: 100%;
-      background: #ffffff; border-radius: 8px;
-      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.12);
-      touch-action: none; cursor: crosshair; display: block;
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      background: transparent;
+      touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+      cursor: crosshair; display: block;
+    }
+    .draw-preview-canvas {
+      pointer-events: none;
     }
     .draw-foot {
       padding: 10px 14px; border-top: 1px solid var(--border);
@@ -489,6 +515,12 @@
     .nav-cell.answered { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); }
     .nav-cell.starred::after {
       content: "★"; position: absolute; top: 1px; right: 3px; font-size: 9px; color: var(--warn);
+    }
+    .nav-cell.archived {
+      opacity: 0.55; border-style: dashed;
+    }
+    .nav-cell.archived::before {
+      content: "📦"; position: absolute; bottom: 1px; left: 2px; font-size: 8px; line-height: 1;
     }
 
     /* Lightbox */
@@ -577,7 +609,8 @@
 
     @media (max-width: 560px) {
       .stats-grid { grid-template-columns: repeat(2, 1fr); }
-      .quick-grid { grid-template-columns: 1fr; }
+      .quick-grid { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+      .quick-card { padding: 12px 10px; }
       .q-body { font-size: 15.5px; }
     }
   </style>
@@ -619,6 +652,9 @@
         wrongIds: [], // qId[]
         bookmarks: [], // qId[]
         bookmarkOps: {}, // qId -> { starred: bool, at: ts }
+        archived: [], // qId[]
+        archiveOps: {}, // qId -> { archived: bool, at: ts }
+        drawPenOnly: false,
         subjNotes: {}, // qId -> string
         noteUpdatedAt: {}, // qId -> ts
         subjImgMeta: {}, // imgId -> { id, qId, addedAt, updatedAt, kind, gistFile }
@@ -661,6 +697,10 @@
 
     function isMastered(qId) {
       return !!store.records[qId]?.correct;
+    }
+
+    function isArchived(qId) {
+      return (store.archived || []).includes(qId);
     }
 
     let store = loadStore();
@@ -1053,6 +1093,8 @@
         wrongIds: s.wrongIds || [],
         bookmarks: s.bookmarks || [],
         bookmarkOps: s.bookmarkOps || {},
+        archived: s.archived || [],
+        archiveOps: s.archiveOps || {},
         subjNotes: s.subjNotes || {},
         noteUpdatedAt: s.noteUpdatedAt || {},
         subjImgMeta: s.subjImgMeta || {},
@@ -1133,6 +1175,28 @@
         if (pick && pickT > maxCleared) {
           bookmarkOps[id] = { starred: !!pick.starred, at: pickT };
           if (pick.starred) bookmarks.push(id);
+        }
+      }
+
+      // Merge archived questions using per-question op timestamps
+      const archiveOps = {};
+      const allArchKeys = new Set([
+        ...(local.archived || []),
+        ...(remote.archived || []),
+        ...Object.keys(local.archiveOps || {}),
+        ...Object.keys(remote.archiveOps || {}),
+      ]);
+      const archived = [];
+      for (const id of allArchKeys) {
+        const lo = local.archiveOps?.[id] || ((local.archived || []).includes(id) ? { archived: true, at: 1 } : null);
+        const ro = remote.archiveOps?.[id] || ((remote.archived || []).includes(id) ? { archived: true, at: 1 } : null);
+        const lt = Number(lo?.at || 0);
+        const rt = Number(ro?.at || 0);
+        const pick = rt > lt ? ro : lo;
+        const pickT = Math.max(lt, rt);
+        if (pick && pickT > maxCleared) {
+          archiveOps[id] = { archived: !!pick.archived, at: pickT };
+          if (pick.archived) archived.push(id);
         }
       }
 
@@ -1225,6 +1289,8 @@
         wrongIds: [...wrongSet],
         bookmarks,
         bookmarkOps,
+        archived,
+        archiveOps,
         subjNotes,
         noteUpdatedAt,
         subjImgMeta,
@@ -1240,6 +1306,7 @@
         records: s.records || {},
         wrongIds: [...(s.wrongIds || [])].sort(),
         bookmarks: [...(s.bookmarks || [])].sort(),
+        archived: [...(s.archived || [])].sort(),
         subjNotes: s.subjNotes || {},
         subjImgMeta: s.subjImgMeta || {},
         subjImgDeleted: s.subjImgDeleted || {},
@@ -1816,44 +1883,68 @@
       render();
     }
 
+    function toggleArchive(qId) {
+      const now = Date.now();
+      if (!store.archived) store.archived = [];
+      if (!store.archiveOps) store.archiveOps = {};
+      const wasArchived = store.archived.includes(qId);
+      if (wasArchived) {
+        store.archived = store.archived.filter((id) => id !== qId);
+        store.archiveOps[qId] = { archived: false, at: now };
+        showToast('↩ 已移出归档，将重新参与日常刷题', 2400);
+      } else {
+        store.archived.push(qId);
+        store.archiveOps[qId] = { archived: true, at: now };
+        showToast('📦 已归档本题，后续刷题与错题本将自动跳过', 2600);
+      }
+      saveStore({ sync: true });
+      render();
+    }
+
     function renderHome() {
-      const totalDone = Object.keys(store.records).length;
-      const totalCorrect = Object.values(store.records).filter((r) => r.correct).length;
-      const acc = totalDone ? Math.round((totalCorrect / totalDone) * 100) : 0;
-      const testTotal = ALL_QUESTIONS.filter((q) => q.source !== 'class').length;
-      const classTotal = ALL_QUESTIONS.filter((q) => q.source === 'class').length;
-      const srcScoped = filterBySource(ALL_QUESTIONS);
+      const activeAll = ALL_QUESTIONS.filter((q) => !isArchived(q.id));
+      const archivedCnt = ALL_QUESTIONS.length - activeAll.length;
+      const activeDone = activeAll.filter((q) => !!store.records[q.id]).length;
+      const activeCorrect = activeAll.filter((q) => isMastered(q.id)).length;
+      const acc = activeDone ? Math.round((activeCorrect / activeDone) * 100) : 0;
+      const activeWrongIds = (store.wrongIds || []).filter((id) => Q_MAP.has(id) && !isArchived(id));
+      const testTotal = activeAll.filter((q) => q.source !== 'class').length;
+      const classTotal = activeAll.filter((q) => q.source === 'class').length;
+      const srcScoped = filterBySource(activeAll);
       const srcObjTotal = srcScoped.filter((q) => q.type !== '主观题').length;
       const srcSubjTotal = srcScoped.length - srcObjTotal;
-      const allObjQs = ALL_QUESTIONS.filter((q) => q.type !== '主观题');
+      const allObjQs = activeAll.filter((q) => q.type !== '主观题');
       const remainObjCnt = allObjQs.filter((q) => !isMastered(q.id)).length;
 
       const chaptersHtml = DATA.chapters.map((ch) => {
-        const chTestCnt = ch.questions.filter((q) => q.source !== 'class').length;
-        const chClassCnt = ch.questions.length - chTestCnt;
-        const objCnt = ch.questions.filter((q) => q.type !== '主观题').length;
-        const subjCnt = ch.questions.length - objCnt;
-        const rightCnt = ch.questions.filter((q) => isMastered(q.id)).length;
-        const filteredQs = filterQuestions(ch.questions.map((q) => Q_MAP.get(q.id)));
+        const activeChQs = ch.questions.filter((q) => !isArchived(q.id));
+        const archivedChCnt = ch.questions.length - activeChQs.length;
+        const chTestCnt = activeChQs.filter((q) => q.source !== 'class').length;
+        const chClassCnt = activeChQs.length - chTestCnt;
+        const objCnt = activeChQs.filter((q) => q.type !== '主观题').length;
+        const subjCnt = activeChQs.length - objCnt;
+        const rightCnt = activeChQs.filter((q) => isMastered(q.id)).length;
+        const filteredQs = filterQuestions(activeChQs.map((q) => Q_MAP.get(q.id)));
         const remainCnt = filteredQs.filter((q) => !isMastered(q.id)).length;
-        const pct = Math.round((rightCnt / ch.questions.length) * 100);
+        const pct = activeChQs.length ? Math.round((rightCnt / activeChQs.length) * 100) : 100;
 
         let practiceLabel = `▶ 刷题模式 (${filteredQs.length}题)`;
         if (store.skipMastered) {
-          if (filteredQs.length === 0) practiceLabel = '▶ 当前筛选无题';
+          if (filteredQs.length === 0) practiceLabel = activeChQs.length === 0 ? '📦 本章已全部归档' : '▶ 当前筛选无题';
           else if (remainCnt === 0) practiceLabel = '🎉 已全部掌握 · 重刷';
           else if (remainCnt < filteredQs.length) practiceLabel = `▶ 继续刷题 (剩 ${remainCnt} 题)`;
           else practiceLabel = `▶ 开始刷题 (${remainCnt} 题)`;
         }
 
         const srcMeta = chClassCnt > 0 ? `测试 ${chTestCnt} + 课堂 ${chClassCnt}` : `测试 ${chTestCnt}`;
+        const archMeta = archivedChCnt > 0 ? ` · 已归档 ${archivedChCnt}` : '';
 
         return `
           <div class="chapter-card">
             <div class="chapter-head">
               <div>
                 <div class="chapter-name">${escapeHtml(ch.title)}</div>
-                <div class="chapter-meta">共 ${ch.questions.length} 题（${srcMeta}｜客观 ${objCnt} · 主观 ${subjCnt}）｜已掌握 ${rightCnt}/${ch.questions.length}</div>
+                <div class="chapter-meta">共 ${activeChQs.length} 题（${srcMeta}｜客观 ${objCnt} · 主观 ${subjCnt}${archMeta}）｜已掌握 ${rightCnt}/${activeChQs.length}</div>
               </div>
             </div>
             <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
@@ -1879,9 +1970,9 @@
 
         <div class="container">
           <div class="stats-grid">
-            <div class="stat-card"><div class="stat-val" style="color:var(--success)">${totalCorrect}/${ALL_QUESTIONS.length}</div><div class="stat-label">已掌握</div></div>
+            <div class="stat-card"><div class="stat-val" style="color:var(--success)">${activeCorrect}/${activeAll.length}</div><div class="stat-label">已掌握</div></div>
             <div class="stat-card"><div class="stat-val">${acc}%</div><div class="stat-label">正确率</div></div>
-            <div class="stat-card"><div class="stat-val" style="color:var(--danger)">${store.wrongIds.length}</div><div class="stat-label">错题本</div></div>
+            <div class="stat-card"><div class="stat-val" style="color:var(--danger)">${activeWrongIds.length}</div><div class="stat-label">错题本</div></div>
             <div class="stat-card"><div class="stat-val" style="color:var(--warn)">${store.bookmarks.length}</div><div class="stat-label">收藏夹</div></div>
           </div>
 
@@ -1889,7 +1980,7 @@
             <div class="panel-row" style="margin-bottom:10px;">
               <span style="font-size:13px;font-weight:700;color:var(--text-muted)">题目来源</span>
               <div class="seg-group">
-                <button class="seg-btn ${store.filterSource === 'all' ? 'active' : ''}" data-source="all">全部 (${ALL_QUESTIONS.length})</button>
+                <button class="seg-btn ${store.filterSource === 'all' ? 'active' : ''}" data-source="all">全部 (${activeAll.length})</button>
                 <button class="seg-btn ${store.filterSource === 'test' ? 'active' : ''}" data-source="test">章节测试 (${testTotal})</button>
                 <button class="seg-btn ${store.filterSource === 'class' ? 'active' : ''}" data-source="class">课堂习题 (${classTotal})</button>
               </div>
@@ -1912,7 +2003,7 @@
           <div class="quick-grid">
             <button class="quick-card" id="btn-wrong-book">
               <div class="quick-title">🔥 我的错题本</div>
-              <div class="quick-sub">${store.wrongIds.length ? `${store.wrongIds.length} 道错题待攻克` : '暂无错题，继续保持'}</div>
+              <div class="quick-sub">${activeWrongIds.length ? `${activeWrongIds.length} 道错题待攻克` : '暂无错题，继续保持'}</div>
             </button>
             <button class="quick-card" id="btn-bookmarks">
               <div class="quick-title">⭐ 我的收藏夹</div>
@@ -1921,6 +2012,10 @@
             <button class="quick-card" id="btn-all-obj">
               <div class="quick-title">🎲 全书客观题</div>
               <div class="quick-sub">${store.skipMastered ? (remainObjCnt ? `还剩 ${remainObjCnt}/${allObjQs.length} 题未掌握` : `🎉 ${allObjQs.length} 题已全部掌握`) : `6章共 ${allObjQs.length} 道自动判分题`}</div>
+            </button>
+            <button class="quick-card" id="btn-archived">
+              <div class="quick-title">📦 已归档题目</div>
+              <div class="quick-sub">${archivedCnt ? `已归档 ${archivedCnt} 题（刷题自动跳过 · 点此管理）` : '太难或不考的题可点归档跳过'}</div>
             </button>
           </div>
 
@@ -1935,6 +2030,7 @@
       const userAns = session.answers[q.id];
       const isRev = !!session.revealed[q.id];
       const isStar = store.bookmarks.includes(q.id);
+      const isArch = isArchived(q.id);
       const isExam = session.mode === 'exam' && !session.examSubmitted;
 
       let interactiveHtml = '';
@@ -2137,8 +2233,18 @@
                 <span class="badge badge-score">${escapeHtml(q.score)}</span>
                 <span class="badge badge-ch">${modeLabel}</span>
               </div>
-              <button class="icon-btn" id="btn-star" style="${isStar ? 'color:var(--warn)' : ''}">${isStar ? '★ 已收藏' : '☆ 收藏'}</button>
+              <div class="q-header-actions">
+                <button class="icon-btn" id="btn-archive" title="${isArch ? '取消归档，恢复到日常刷题' : '归档此题，后续刷题与错题本将自动跳过'}" style="${isArch ? 'color:var(--primary);background:var(--primary-soft)' : ''}">${isArch ? '📦 已归档' : '📦 归档'}</button>
+                <button class="icon-btn" id="btn-star" style="${isStar ? 'color:var(--warn)' : ''}">${isStar ? '★ 已收藏' : '☆ 收藏'}</button>
+              </div>
             </div>
+
+            ${isArch ? `
+              <div class="archive-banner">
+                <span>📦 本题已归档：日常刷题、模拟考与错题本将自动跳过</span>
+                <button class="blank-unlock-btn" id="btn-unarchive-inline" type="button">↩ 移出归档</button>
+              </div>
+            ` : ''}
 
             <div class="q-body">${slideHtml}${q.body ? renderRichText(q.body) : ''}</div>
             ${interactiveHtml}
@@ -2173,12 +2279,12 @@
       const wrongList = [];
       for (const q of objQs) {
         if (session.results[q.id] === true) right++;
-        else if (session.results[q.id] === false) { wrong++; wrongList.push(q); }
+        else if (session.results[q.id] === false) { wrong++; if (!isArchived(q.id)) wrongList.push(q); }
         else unans++;
       }
       for (const q of subjQs) {
         if (session.results[q.id] === true) subjOk++;
-        else if (session.results[q.id] === false) { subjBad++; wrongList.push(q); }
+        else if (session.results[q.id] === false) { subjBad++; if (!isArchived(q.id)) wrongList.push(q); }
         else subjUnans++;
       }
 
@@ -2243,6 +2349,8 @@
         .replace(/\s+/g, ' ')
         .slice(0, 160);
 
+      let penOnly = !!store.drawPenOnly;
+
       root.innerHTML = `
         <div class="draw-backdrop" id="draw-backdrop">
           <div class="draw-sheet" onclick="event.stopPropagation()">
@@ -2267,15 +2375,19 @@
               <button class="draw-color-dot" data-dcolor="#16a34a" style="background:#16a34a" title="绿色"></button>
               <span style="width:1px;height:20px;background:var(--border);margin:0 2px;"></span>
               <button class="draw-tool-btn" data-dsize="2">细</button>
-              <button class="draw-tool-btn active" data-dsize="4">中</button>
-              <button class="draw-tool-btn" data-dsize="7">粗</button>
+              <button class="draw-tool-btn active" data-dsize="3.5">中</button>
+              <button class="draw-tool-btn" data-dsize="6.5">粗</button>
               <button class="draw-tool-btn active" id="draw-grid-btn">▦ 方格纸</button>
+              <button class="draw-tool-btn ${penOnly ? 'active' : ''}" id="draw-pen-only-btn" title="开启后只响应手写笔/鼠标，完全防止手掌误触">✋ 仅笔写</button>
             </div>
             <div class="draw-canvas-wrap">
-              <canvas id="draw-canvas" class="draw-canvas" width="1200" height="760"></canvas>
+              <div class="draw-stage with-grid" id="draw-stage">
+                <canvas id="draw-canvas" class="draw-canvas"></canvas>
+                <canvas id="draw-preview" class="draw-canvas draw-preview-canvas"></canvas>
+              </div>
             </div>
             <div class="draw-foot">
-              <span style="font-size:12px;color:var(--text-muted);">提示：画能带图时可用「实直线」画导带/价带，「虚线」画费米/杂质能级</span>
+              <span id="draw-foot-hint" style="font-size:12px;color:var(--text-muted);">提示：支持手指/手写笔流畅书写；用平板电容笔时可点「✋ 仅笔写」防手掌误触</span>
               <div style="display:flex;gap:8px;">
                 <button class="btn btn-outline btn-sm" id="draw-cancel">取消</button>
                 <button class="btn btn-primary btn-sm" id="draw-save">💾 保存为我的作答</button>
@@ -2285,154 +2397,337 @@
         </div>
       `;
 
+      const stage = document.getElementById('draw-stage');
       const canvas = document.getElementById('draw-canvas');
+      const previewCanvas = document.getElementById('draw-preview');
       const ctx = canvas.getContext('2d');
+      const previewCtx = previewCanvas.getContext('2d');
+      const hintEl = document.getElementById('draw-foot-hint');
+
       let tool = 'pen';
       let color = '#1e293b';
-      let size = 4;
+      let size = 3.5;
       let showGrid = true;
-      let drawing = false;
-      let startPt = null;
-      let lastPt = null;
-      let hasInk = false;
-      const undoStack = [];
-      let baseSnapshot = null;
+      let cssW = 800;
+      let cssH = 460;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-      function paintBackground() {
-        ctx.save();
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        if (showGrid) {
-          ctx.strokeStyle = '#e5e7eb';
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          for (let x = 40; x < canvas.width; x += 40) {
-            ctx.moveTo(x, 0);
-            ctx.lineTo(x, canvas.height);
-          }
-          for (let y = 40; y < canvas.height; y += 40) {
-            ctx.moveTo(0, y);
-            ctx.lineTo(canvas.width, y);
-          }
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
+      // Vector stroke history: zero getImageData stalls on pointerdown
+      const strokes = [];
+      let currentStroke = null;
+      let activePointerId = null;
+      let activePointerType = null;
+      let activeStrokeStartedAt = 0;
+      let lastPenTime = 0;
+      let cachedRect = null;
+      let penOnlyHintShownAt = 0;
 
-      // Separate ink layer offscreen so toggling grid never erases strokes
-      const inkCanvas = document.createElement('canvas');
-      inkCanvas.width = canvas.width;
-      inkCanvas.height = canvas.height;
-      const inkCtx = inkCanvas.getContext('2d');
-
-      function composite(previewFn = null) {
-        paintBackground();
-        ctx.drawImage(inkCanvas, 0, 0);
-        if (previewFn) previewFn(ctx);
-      }
-
-      function pushUndo() {
-        if (undoStack.length >= 25) undoStack.shift();
-        undoStack.push(inkCtx.getImageData(0, 0, inkCanvas.width, inkCanvas.height));
-      }
-
-      composite();
-
-      function getPt(e) {
-        const rect = canvas.getBoundingClientRect();
-        return {
-          x: ((e.clientX - rect.left) / rect.width) * canvas.width,
-          y: ((e.clientY - rect.top) / rect.height) * canvas.height,
-        };
-      }
-
-      function applyStrokeStyle(targetCtx, isEraser = false) {
+      function applyStrokeStyle(targetCtx, s) {
         targetCtx.lineCap = 'round';
         targetCtx.lineJoin = 'round';
-        if (isEraser) {
+        if (s.tool === 'eraser') {
           targetCtx.globalCompositeOperation = 'destination-out';
           targetCtx.strokeStyle = 'rgba(0,0,0,1)';
-          targetCtx.lineWidth = size * 4.5;
+          targetCtx.fillStyle = 'rgba(0,0,0,1)';
+          targetCtx.lineWidth = s.size * 4.5;
           targetCtx.setLineDash([]);
         } else {
           targetCtx.globalCompositeOperation = 'source-over';
-          targetCtx.strokeStyle = color;
-          targetCtx.lineWidth = size;
-          targetCtx.setLineDash(tool === 'dashed' ? [14, 10] : []);
+          targetCtx.strokeStyle = s.color;
+          targetCtx.fillStyle = s.color;
+          targetCtx.lineWidth = s.size;
+          targetCtx.setLineDash(s.tool === 'dashed' ? [10, 7] : []);
         }
       }
 
-      canvas.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        canvas.setPointerCapture(e.pointerId);
-        drawing = true;
-        hasInk = true;
-        pushUndo();
-        const pt = getPt(e);
-        startPt = pt;
-        lastPt = pt;
-        if (tool === 'pen' || tool === 'eraser') {
-          inkCtx.save();
-          applyStrokeStyle(inkCtx, tool === 'eraser');
-          inkCtx.beginPath();
-          inkCtx.moveTo(pt.x, pt.y);
-          inkCtx.lineTo(pt.x + 0.1, pt.y + 0.1);
-          inkCtx.stroke();
-          inkCtx.restore();
-          composite();
-        } else {
-          baseSnapshot = inkCtx.getImageData(0, 0, inkCanvas.width, inkCanvas.height);
+      function drawSingleStroke(targetCtx, s) {
+        if (!s || s.type === 'clear') return;
+        targetCtx.save();
+        applyStrokeStyle(targetCtx, s);
+        if (s.tool === 'line' || s.tool === 'dashed') {
+          targetCtx.beginPath();
+          targetCtx.moveTo(s.x0, s.y0);
+          targetCtx.lineTo(s.x1, s.y1);
+          targetCtx.stroke();
+        } else if (s.pts && s.pts.length > 0) {
+          const pts = s.pts;
+          if (pts.length === 1) {
+            targetCtx.beginPath();
+            targetCtx.arc(pts[0].x, pts[0].y, Math.max(targetCtx.lineWidth / 2, 1), 0, Math.PI * 2);
+            targetCtx.fill();
+          } else if (pts.length === 2) {
+            targetCtx.beginPath();
+            targetCtx.moveTo(pts[0].x, pts[0].y);
+            targetCtx.lineTo(pts[1].x, pts[1].y);
+            targetCtx.stroke();
+          } else {
+            targetCtx.beginPath();
+            targetCtx.moveTo(pts[0].x, pts[0].y);
+            for (let i = 1; i < pts.length - 1; i++) {
+              const mx = (pts[i].x + pts[i + 1].x) / 2;
+              const my = (pts[i].y + pts[i + 1].y) / 2;
+              targetCtx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
+            }
+            const last = pts[pts.length - 1];
+            targetCtx.lineTo(last.x, last.y);
+            targetCtx.stroke();
+          }
         }
+        targetCtx.restore();
+      }
+
+      function getActiveStrokes() {
+        let startIdx = 0;
+        for (let i = strokes.length - 1; i >= 0; i--) {
+          if (strokes[i].type === 'clear') { startIdx = i + 1; break; }
+        }
+        return strokes.slice(startIdx);
+      }
+
+      function hasVisibleInk() {
+        return getActiveStrokes().some((s) => s.tool !== 'eraser');
+      }
+
+      function replayAllStrokes() {
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.restore();
+        const active = getActiveStrokes();
+        for (const s of active) drawSingleStroke(ctx, s);
+      }
+
+      function clearPreview() {
+        previewCtx.save();
+        previewCtx.setTransform(1, 0, 0, 1, 0, 0);
+        previewCtx.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
+        previewCtx.restore();
+      }
+
+      function syncCanvasSize() {
+        const rect = stage.getBoundingClientRect();
+        const w = Math.max(240, Math.round(rect.width || 800));
+        const h = Math.max(240, Math.round(rect.height || 460));
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const bw = Math.round(w * dpr);
+        const bh = Math.round(h * dpr);
+        if (canvas.width !== bw || canvas.height !== bh) {
+          cssW = w;
+          cssH = h;
+          canvas.width = bw;
+          canvas.height = bh;
+          previewCanvas.width = bw;
+          previewCanvas.height = bh;
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          previewCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          replayAllStrokes();
+        }
+        cachedRect = rect;
+      }
+
+      syncCanvasSize();
+      requestAnimationFrame(() => syncCanvasSize());
+
+      function getPtFromEvent(e) {
+        const rect = cachedRect || canvas.getBoundingClientRect();
+        return {
+          x: e.clientX - rect.left,
+          y: e.clientY - rect.top,
+        };
+      }
+
+      function drawIncrementalSegment(s, prevIdx) {
+        const pts = s.pts;
+        const n = pts.length;
+        if (n < 2) return;
+        ctx.save();
+        applyStrokeStyle(ctx, s);
+        ctx.beginPath();
+        if (n === 2) {
+          ctx.moveTo(pts[0].x, pts[0].y);
+          ctx.lineTo((pts[0].x + pts[1].x) / 2, (pts[0].y + pts[1].y) / 2);
+        } else {
+          const p0 = pts[prevIdx - 1];
+          const p1 = pts[prevIdx];
+          const p2 = pts[n - 1];
+          const m1x = (p0.x + p1.x) / 2;
+          const m1y = (p0.y + p1.y) / 2;
+          const m2x = (p1.x + p2.x) / 2;
+          const m2y = (p1.y + p2.y) / 2;
+          ctx.moveTo(m1x, m1y);
+          ctx.quadraticCurveTo(p1.x, p1.y, m2x, m2y);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function startStroke(e) {
+        cachedRect = canvas.getBoundingClientRect();
+        if (cachedRect.width > 0 && (Math.abs(cachedRect.width - cssW) > 2 || Math.abs(cachedRect.height - cssH) > 2)) {
+          syncCanvasSize();
+        }
+        activePointerId = e.pointerId;
+        activePointerType = e.pointerType || 'mouse';
+        activeStrokeStartedAt = performance.now();
+        try { canvas.setPointerCapture(e.pointerId); } catch {}
+
+        const pt = getPtFromEvent(e);
+        if (tool === 'pen' || tool === 'eraser') {
+          currentStroke = { tool, color, size, pts: [pt] };
+          ctx.save();
+          applyStrokeStyle(ctx, currentStroke);
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, Math.max(ctx.lineWidth / 2, 1), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        } else {
+          currentStroke = { tool, color, size, x0: pt.x, y0: pt.y, x1: pt.x, y1: pt.y };
+        }
+      }
+
+      function appendMoveEvents(e) {
+        if (!currentStroke) return;
+        const coalesced = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
+        const evList = coalesced && coalesced.length > 0 ? coalesced : [e];
+        if (currentStroke.tool === 'pen' || currentStroke.tool === 'eraser') {
+          for (const ev of evList) {
+            const pt = getPtFromEvent(ev);
+            const prev = currentStroke.pts[currentStroke.pts.length - 1];
+            const dx = pt.x - prev.x;
+            const dy = pt.y - prev.y;
+            if (dx * dx + dy * dy < 0.36) continue;
+            const prevIdx = currentStroke.pts.length - 1;
+            currentStroke.pts.push(pt);
+            drawIncrementalSegment(currentStroke, prevIdx);
+          }
+        } else {
+          const pt = getPtFromEvent(evList[evList.length - 1]);
+          currentStroke.x1 = pt.x;
+          currentStroke.y1 = pt.y;
+          clearPreview();
+          drawSingleStroke(previewCtx, currentStroke);
+        }
+      }
+
+      function finishStroke(e) {
+        if (activePointerId === null) return;
+        if (e && typeof e.pointerId === 'number' && e.pointerId !== activePointerId) return;
+        const s = currentStroke;
+        activePointerId = null;
+        activePointerType = null;
+        currentStroke = null;
+        if (!s) return;
+
+        if (s.tool === 'line' || s.tool === 'dashed') {
+          if (e && typeof e.clientX === 'number') {
+            const pt = getPtFromEvent(e);
+            s.x1 = pt.x;
+            s.y1 = pt.y;
+          }
+          clearPreview();
+          drawSingleStroke(ctx, s);
+        } else {
+          if (e && e.type === 'pointerup' && typeof e.clientX === 'number') {
+            const pt = getPtFromEvent(e);
+            const prev = s.pts[s.pts.length - 1];
+            const dx = pt.x - prev.x;
+            const dy = pt.y - prev.y;
+            if (dx * dx + dy * dy >= 0.36) {
+              const prevIdx = s.pts.length - 1;
+              s.pts.push(pt);
+              drawIncrementalSegment(s, prevIdx);
+            }
+          }
+          if (s.pts.length >= 2) {
+            // Close trailing half-segment cleanly
+            const pPrev = s.pts[s.pts.length - 2];
+            const pLast = s.pts[s.pts.length - 1];
+            ctx.save();
+            applyStrokeStyle(ctx, s);
+            ctx.beginPath();
+            ctx.moveTo((pPrev.x + pLast.x) / 2, (pPrev.y + pLast.y) / 2);
+            ctx.lineTo(pLast.x, pLast.y);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+        strokes.push(s);
+      }
+
+      // Block Safari/iPadOS/Android native touch gestures & Scribble on first stroke
+      const blockTouchDefault = (e) => {
+        if (e.cancelable) e.preventDefault();
+      };
+      canvas.addEventListener('touchstart', blockTouchDefault, { passive: false });
+      canvas.addEventListener('touchmove', blockTouchDefault, { passive: false });
+
+      canvas.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        const now = performance.now();
+
+        if (e.pointerType === 'pen') {
+          lastPenTime = now;
+          // If palm accidentally started a touch stroke right before the pen tip landed, cancel the palm stroke!
+          if (activePointerId !== null && activePointerType === 'touch' && now - activeStrokeStartedAt < 400) {
+            activePointerId = null;
+            activePointerType = null;
+            currentStroke = null;
+            clearPreview();
+            replayAllStrokes();
+          }
+        } else if (e.pointerType === 'touch') {
+          if (penOnly) {
+            if (now - penOnlyHintShownAt > 2500 && hintEl) {
+              penOnlyHintShownAt = now;
+              hintEl.textContent = '当前已开启「✋ 仅笔写」防误触，手指触控已忽略（再点上方按钮可恢复手指书写）';
+            }
+            return;
+          }
+          if (e.isPrimary === false) return;
+          if (activePointerId !== null) return;
+          // Ignore accidental palm touches shortly after pen use or very large palm contact patches
+          if (lastPenTime > 0 && now - lastPenTime < 750) return;
+          if ((e.width || 0) > 36 && (e.height || 0) > 36) return;
+        } else if (activePointerId !== null) {
+          return;
+        }
+
+        if (e.cancelable) e.preventDefault();
+        startStroke(e);
       });
 
       canvas.addEventListener('pointermove', (e) => {
-        if (!drawing) return;
-        e.preventDefault();
-        const pt = getPt(e);
-        if (tool === 'pen' || tool === 'eraser') {
-          inkCtx.save();
-          applyStrokeStyle(inkCtx, tool === 'eraser');
-          inkCtx.beginPath();
-          inkCtx.moveTo(lastPt.x, lastPt.y);
-          inkCtx.lineTo(pt.x, pt.y);
-          inkCtx.stroke();
-          inkCtx.restore();
-          lastPt = pt;
-          composite();
-        } else {
-          // Live line / dashed preview
-          composite((c) => {
-            c.save();
-            applyStrokeStyle(c, false);
-            c.beginPath();
-            c.moveTo(startPt.x, startPt.y);
-            c.lineTo(pt.x, pt.y);
-            c.stroke();
-            c.restore();
-          });
+        if (e.pointerType === 'pen') lastPenTime = performance.now();
+        // Auto-recover stylus stroke if OS/browser swallowed pointerdown (prevents "must write twice")
+        if (activePointerId === null && e.pointerType === 'pen' && ((e.buttons & 1) || e.pressure > 0)) {
+          if (e.cancelable) e.preventDefault();
+          startStroke(e);
+          return;
         }
+        if (activePointerId === null || e.pointerId !== activePointerId) return;
+        if (e.cancelable) e.preventDefault();
+        appendMoveEvents(e);
       });
 
-      function finishStroke(e) {
-        if (!drawing) return;
-        drawing = false;
-        const pt = getPt(e);
-        if (tool === 'line' || tool === 'dashed') {
-          if (baseSnapshot) inkCtx.putImageData(baseSnapshot, 0, 0);
-          inkCtx.save();
-          applyStrokeStyle(inkCtx, false);
-          inkCtx.beginPath();
-          inkCtx.moveTo(startPt.x, startPt.y);
-          inkCtx.lineTo(pt.x, pt.y);
-          inkCtx.stroke();
-          inkCtx.restore();
-          baseSnapshot = null;
-          composite();
-        }
-      }
-
+      const cleanupListeners = () => {
+        window.removeEventListener('pointerup', onWindowPointerEnd);
+        window.removeEventListener('pointercancel', onWindowPointerEnd);
+        window.removeEventListener('resize', onWindowResize);
+      };
+      const onWindowPointerEnd = (e) => {
+        if (!document.body.contains(canvas)) { cleanupListeners(); return; }
+        finishStroke(e);
+      };
+      const onWindowResize = () => {
+        if (!document.body.contains(canvas)) { cleanupListeners(); return; }
+        syncCanvasSize();
+      };
       canvas.addEventListener('pointerup', finishStroke);
       canvas.addEventListener('pointercancel', finishStroke);
+      canvas.addEventListener('lostpointercapture', finishStroke);
+      window.addEventListener('pointerup', onWindowPointerEnd);
+      window.addEventListener('pointercancel', onWindowPointerEnd);
+      window.addEventListener('resize', onWindowResize);
 
       root.querySelectorAll('[data-dtool]').forEach((b) => {
         b.onclick = () => {
@@ -2459,34 +2754,69 @@
       document.getElementById('draw-grid-btn').onclick = (e) => {
         showGrid = !showGrid;
         e.currentTarget.classList.toggle('active', showGrid);
-        composite();
+        stage.classList.toggle('with-grid', showGrid);
+      };
+      document.getElementById('draw-pen-only-btn').onclick = (e) => {
+        penOnly = !penOnly;
+        store.drawPenOnly = penOnly;
+        saveStore();
+        e.currentTarget.classList.toggle('active', penOnly);
+        showToast(penOnly ? '✋ 已开启「仅笔写」防手掌误触' : '👆 已恢复手指与手写笔均可书写', 2200);
       };
       document.getElementById('draw-undo').onclick = () => {
-        if (!undoStack.length) return;
-        const prev = undoStack.pop();
-        inkCtx.putImageData(prev, 0, 0);
-        composite();
+        if (!strokes.length) return;
+        strokes.pop();
+        replayAllStrokes();
       };
       document.getElementById('draw-clear').onclick = () => {
-        pushUndo();
-        inkCtx.clearRect(0, 0, inkCanvas.width, inkCanvas.height);
-        hasInk = false;
-        composite();
+        if (!getActiveStrokes().length) return;
+        strokes.push({ type: 'clear' });
+        replayAllStrokes();
       };
-      const closePad = () => { root.innerHTML = ''; };
-      document.getElementById('draw-close').onclick = closePad;
-      document.getElementById('draw-cancel').onclick = closePad;
-      document.getElementById('draw-backdrop').onclick = closePad;
+
+      const closePad = (force = false) => {
+        if (!force && hasVisibleInk() && !confirm('画板内容还未保存，确定直接关闭吗？')) return;
+        cleanupListeners();
+        root.innerHTML = '';
+      };
+      document.getElementById('draw-close').onclick = () => closePad(false);
+      document.getElementById('draw-cancel').onclick = () => closePad(false);
+      document.getElementById('draw-backdrop').onclick = () => {
+        if (!hasVisibleInk()) closePad(true);
+      };
 
       document.getElementById('draw-save').onclick = async () => {
-        if (!hasInk) {
+        if (!hasVisibleInk()) {
           alert('画板还是空的，先画点内容再保存吧！');
           return;
         }
-        composite();
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+        // Composite white background + optional grid + high-res ink canvas for export
+        const outCanvas = document.createElement('canvas');
+        const scale = Math.min(2, 1400 / Math.max(cssW, cssH));
+        outCanvas.width = Math.max(1, Math.round(cssW * scale));
+        outCanvas.height = Math.max(1, Math.round(cssH * scale));
+        const outCtx = outCanvas.getContext('2d');
+        outCtx.fillStyle = '#ffffff';
+        outCtx.fillRect(0, 0, outCanvas.width, outCanvas.height);
+        outCtx.scale(scale, scale);
+        if (showGrid) {
+          outCtx.strokeStyle = '#e5e7eb';
+          outCtx.lineWidth = 1;
+          outCtx.beginPath();
+          for (let x = 28; x < cssW; x += 28) {
+            outCtx.moveTo(x, 0);
+            outCtx.lineTo(x, cssH);
+          }
+          for (let y = 28; y < cssH; y += 28) {
+            outCtx.moveTo(0, y);
+            outCtx.lineTo(cssW, y);
+          }
+          outCtx.stroke();
+        }
+        outCtx.drawImage(canvas, 0, 0, cssW, cssH);
+        const dataUrl = outCanvas.toDataURL('image/jpeg', 0.84);
         await addSubjImage(q.id, dataUrl, 'draw');
-        closePad();
+        closePad(true);
         showToast('✅ 手绘作答已保存！', 2200);
       };
     }
@@ -2509,6 +2839,7 @@
           }
         }
         if (store.bookmarks.includes(q.id)) cls += ' starred';
+        if (isArchived(q.id)) cls += ' archived';
         return `<button class="${cls}" data-jump="${i}">${i + 1}</button>`;
       }).join('');
 
@@ -2700,9 +3031,9 @@
         }
       };
       document.getElementById('btn-reset-all').onclick = async () => {
-        if (confirm('确定清空所有刷题记录、错题本、收藏和手写图片吗？')) {
+        if (confirm('确定清空所有刷题记录、错题本、收藏、已归档和手写图片吗？')) {
           const now = Date.now();
-          store = { ...loadStore(), records: {}, wrongIds: [], bookmarks: [], bookmarkOps: {}, subjNotes: {}, noteUpdatedAt: {}, subjImgMeta: {}, subjImgDeleted: {}, blankMastered: {}, deletedAt: {}, clearedAt: now };
+          store = { ...loadStore(), records: {}, wrongIds: [], bookmarks: [], bookmarkOps: {}, archived: [], archiveOps: {}, subjNotes: {}, noteUpdatedAt: {}, subjImgMeta: {}, subjImgDeleted: {}, blankMastered: {}, deletedAt: {}, clearedAt: now };
           await MediaDB.clear();
           saveStore({ sync: true });
           applyTheme();
@@ -2732,7 +3063,7 @@
         document.querySelectorAll('[data-act="start-ch"]').forEach((btn) => {
           btn.onclick = () => {
             const ch = DATA.chapters.find((c) => c.id === btn.dataset.ch);
-            const allQs = filterQuestions(ch.questions.map((q) => Q_MAP.get(q.id)));
+            const allQs = filterQuestions(ch.questions.filter((q) => !isArchived(q.id)).map((q) => Q_MAP.get(q.id)));
             const mode = btn.dataset.mode;
             let qs = allQs;
             if (mode === 'practice' && store.skipMastered) {
@@ -2765,7 +3096,7 @@
           };
         });
         document.getElementById('btn-wrong-book').onclick = () => {
-          const qs = store.wrongIds.map((id) => Q_MAP.get(id)).filter(Boolean);
+          const qs = store.wrongIds.filter((id) => !isArchived(id)).map((id) => Q_MAP.get(id)).filter(Boolean);
           if (!qs.length) { alert('错题本还是空的，先去刷一章吧！'); return; }
           startQuiz({ title: '🔥 我的错题本', questions: qs, mode: 'practice', sourceKey: 'wrong' });
         };
@@ -2775,7 +3106,8 @@
           startQuiz({ title: '⭐ 我的收藏夹', questions: qs, mode: 'practice', sourceKey: 'bookmarks' });
         };
         document.getElementById('btn-all-obj').onclick = () => {
-          const allQs = ALL_QUESTIONS.filter((q) => q.type !== '主观题');
+          const allQs = ALL_QUESTIONS.filter((q) => q.type !== '主观题' && !isArchived(q.id));
+          if (!allQs.length) { alert('所有客观题均已归档，可在「已归档题目」中恢复。'); return; }
           let qs = allQs;
           if (store.skipMastered) {
             const remain = allQs.filter((q) => !isMastered(q.id));
@@ -2787,6 +3119,11 @@
           }
           startQuiz({ title: '🎲 全书客观题练习', questions: qs, mode: 'practice', sourceKey: 'all_obj' });
         };
+        document.getElementById('btn-archived').onclick = () => {
+          const qs = (store.archived || []).map((id) => Q_MAP.get(id)).filter(Boolean);
+          if (!qs.length) { alert('还没有归档的题目。刷题时点右上角「📦 归档」即可把太难或不考的题移入这里。'); return; }
+          startQuiz({ title: '📦 已归档题目', questions: qs, mode: 'practice', sourceKey: 'archived' });
+        };
       } else if (view === 'quiz') {
         const q = session.questions[session.idx];
         const isExam = session.mode === 'exam' && !session.examSubmitted;
@@ -2796,6 +3133,9 @@
         const nav2 = document.getElementById('btn-open-nav2');
         if (nav2) nav2.onclick = openNavDrawer;
         document.getElementById('btn-star').onclick = () => toggleBookmark(q.id);
+        document.getElementById('btn-archive').onclick = () => toggleArchive(q.id);
+        const unarchInline = document.getElementById('btn-unarchive-inline');
+        if (unarchInline) unarchInline.onclick = () => toggleArchive(q.id);
 
         document.getElementById('btn-prev').onclick = () => {
           if (session.idx > 0) { session.idx--; render(); window.scrollTo(0, 0); }
@@ -2990,7 +3330,7 @@
         const retryBtn = document.getElementById('btn-retry-wrong');
         if (retryBtn) {
           retryBtn.onclick = () => {
-            const wrongQs = session.questions.filter((q) => session.results[q.id] === false);
+            const wrongQs = session.questions.filter((q) => session.results[q.id] === false && !isArchived(q.id));
             startQuiz({ title: `${session.title} · 错题重刷`, questions: wrongQs, mode: 'practice', sourceKey: 'retry' });
           };
         }
