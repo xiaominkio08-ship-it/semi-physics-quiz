@@ -403,17 +403,23 @@
     .draw-backdrop {
       position: fixed; inset: 0; z-index: 70;
       background: rgba(15, 23, 42, 0.72);
-      display: flex; align-items: center; justify-content: center; padding: 10px;
+      display: flex; align-items: center; justify-content: center; padding: 8px;
     }
     .draw-sheet {
-      width: 100%; max-width: 920px; max-height: 94vh;
+      position: relative;
+      width: 100%; max-width: 1080px;
+      height: 92vh; height: 92dvh; max-height: 94vh;
       background: var(--surface); border-radius: 16px;
       display: flex; flex-direction: column; overflow: hidden;
       box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
     }
     .draw-head {
-      padding: 10px 14px; border-bottom: 1px solid var(--border);
-      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      padding: 8px 12px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+    .draw-head .icon-btn:disabled {
+      opacity: 0.42; cursor: not-allowed; transform: none;
     }
     .draw-save-badge {
       display: inline-flex; align-items: center; gap: 4px;
@@ -426,55 +432,68 @@
     .draw-save-badge.saving {
       background: var(--primary-soft); color: var(--primary); border-color: transparent;
     }
+    .draw-q-preview-anchor {
+      position: relative; flex-shrink: 0; z-index: 5;
+    }
     .draw-q-preview {
-      padding: 8px 14px; font-size: 13px; color: var(--text);
+      padding: 7px 12px; font-size: 13px; color: var(--text);
       background: var(--surface-2); border-bottom: 1px solid var(--border);
-      display: flex; align-items: flex-start; gap: 8px; line-height: 1.55;
+      display: flex; align-items: flex-start; gap: 8px; line-height: 1.5;
     }
     .draw-q-preview-text {
-      flex: 1; min-width: 0; max-height: 68px; overflow-y: auto;
+      flex: 1; min-width: 0; max-height: 58px; overflow-y: auto;
       word-break: break-word;
     }
+    .draw-q-preview.collapsed .draw-q-preview-text {
+      max-height: 20px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+    }
+    .draw-q-preview.collapsed .draw-q-preview-text br { display: none; }
+    .draw-q-preview.expanded {
+      position: absolute; left: 0; right: 0; top: 0;
+      box-shadow: 0 10px 26px rgba(15, 23, 42, 0.22);
+      z-index: 12;
+    }
     .draw-q-preview.expanded .draw-q-preview-text {
-      max-height: 200px;
+      max-height: 46vh;
     }
     .draw-q-preview-text .katex { font-size: 1em; }
     .draw-q-preview-text sub, .draw-q-preview-text sup { font-size: 0.78em; line-height: 0; }
     .draw-q-preview-actions {
-      display: flex; flex-direction: column; gap: 4px; flex-shrink: 0;
+      display: flex; align-items: center; gap: 4px; flex-shrink: 0; flex-wrap: wrap;
     }
     .draw-q-mini-btn {
-      padding: 3px 8px; border-radius: 6px; font-size: 11.5px; font-weight: 600;
+      padding: 3px 7px; border-radius: 6px; font-size: 11.5px; font-weight: 600;
       border: 1px solid var(--border); background: var(--surface); color: var(--primary);
       white-space: nowrap;
     }
     .draw-toolbar {
-      padding: 8px 12px; border-bottom: 1px solid var(--border);
-      display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
-      background: var(--surface);
+      padding: 6px 10px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
+      background: var(--surface); flex-shrink: 0;
     }
     .draw-tool-btn {
-      padding: 5px 10px; border-radius: 8px; font-size: 12.5px; font-weight: 600;
+      padding: 4px 8px; border-radius: 8px; font-size: 12px; font-weight: 600;
       border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+      white-space: nowrap;
     }
     .draw-tool-btn.active {
       background: var(--primary); color: #fff; border-color: var(--primary);
     }
     .draw-color-dot {
-      width: 24px; height: 24px; border-radius: 50%;
+      width: 22px; height: 22px; border-radius: 50%;
       border: 2px solid var(--border); padding: 0; flex-shrink: 0;
     }
     .draw-color-dot.active {
       box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--primary);
     }
     .draw-canvas-wrap {
-      flex: 0 0 auto; height: 56vh; min-height: 320px; max-height: 620px;
-      background: #e2e8f0; padding: 8px;
+      flex: 1 1 0; min-height: 220px;
+      background: #e2e8f0; padding: 6px;
       display: flex; align-items: stretch; justify-content: stretch; overflow: hidden;
       touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
     }
     .draw-stage {
-      position: relative; flex: 1 1 auto; width: 100%; height: 100%; min-height: 304px;
+      position: relative; flex: 1 1 auto; width: 100%; height: 100%; min-height: 208px;
       background: #ffffff; border-radius: 8px; overflow: hidden;
       box-shadow: 0 2px 10px rgba(15, 23, 42, 0.12);
       touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
@@ -495,8 +514,9 @@
       pointer-events: none;
     }
     .draw-foot {
-      padding: 10px 14px; border-top: 1px solid var(--border);
+      padding: 8px 12px; border-top: 1px solid var(--border);
       display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      flex-shrink: 0;
     }
 
     /* Feedback box */
@@ -2084,6 +2104,7 @@
         const chClassCnt = activeChQs.length - chTestCnt;
         const objCnt = activeChQs.filter((q) => q.type !== '主观题').length;
         const subjCnt = activeChQs.length - objCnt;
+        const doneCnt = activeChQs.filter((q) => !!store.records[q.id]).length;
         const rightCnt = activeChQs.filter((q) => isMastered(q.id)).length;
         const filteredQs = filterQuestions(activeChQs.map((q) => Q_MAP.get(q.id)));
         const remainCnt = filteredQs.filter((q) => !isMastered(q.id)).length;
@@ -2112,7 +2133,7 @@
             <div class="chapter-btns">
               <button class="btn ${remainCnt === 0 && store.skipMastered && filteredQs.length > 0 ? 'btn-success' : 'btn-primary'} btn-sm" data-act="start-ch" data-ch="${ch.id}" data-mode="practice" ${filteredQs.length === 0 ? 'disabled style="opacity:0.5;cursor:not-allowed;"' : ''}>${practiceLabel}</button>
               <button class="btn btn-soft btn-sm" data-act="start-ch" data-ch="${ch.id}" data-mode="exam" ${filteredQs.length === 0 ? 'disabled style="opacity:0.5;cursor:not-allowed;"' : ''}>📝 模拟考</button>
-              ${rightCnt > 0 ? `<button class="btn btn-outline btn-sm" data-act="reset-ch" data-ch="${ch.id}">↺ 重置本章</button>` : ''}
+              ${doneCnt > 0 ? `<button class="btn btn-outline btn-sm" data-act="reset-ch" data-ch="${ch.id}">↺ 重置本章</button>` : ''}
             </div>
           </div>
         `;
@@ -2291,6 +2312,11 @@
         }
 
         const hasExistingDraw = !!getLatestDrawingMeta(q.id);
+        const prevSubjRec = store.records[q.id];
+        const subjMarkState = userAns || (prevSubjRec ? (prevSubjRec.correct ? 'prev_ok' : 'prev_bad') : '');
+        const subjStatusHint = !userAns && prevSubjRec
+          ? `<div style="font-size:12px;color:${prevSubjRec.correct ? 'var(--success)' : 'var(--danger)'};margin-bottom:8px;font-weight:600;">${prevSubjRec.correct ? '✅ 上次已标记「已掌握」（可重新评估）' : '🔥 上次已标记「不会」（仍在错题本中）'}</div>`
+          : '';
         interactiveHtml = `
           <div class="subj-work-box">
             <div class="subj-toolbar">
@@ -2312,9 +2338,10 @@
               ${refInnerHtml}
             </div>
           ` : ''}
+          ${subjStatusHint}
           <div style="display:flex;gap:10px;flex-wrap:wrap;">
-            <button class="btn ${userAns === 'ok' ? 'btn-success' : 'btn-outline'}" id="btn-subj-ok" style="flex:1">✅ 已掌握</button>
-            <button class="btn ${userAns === 'bad' ? 'btn-danger' : 'btn-outline'}" id="btn-subj-bad" style="flex:1">🔥 标记不会（入错题本）</button>
+            <button class="btn ${userAns === 'ok' ? 'btn-success' : subjMarkState === 'prev_ok' ? 'btn-soft' : 'btn-outline'}" id="btn-subj-ok" style="flex:1">✅ 已掌握</button>
+            <button class="btn ${userAns === 'bad' ? 'btn-danger' : 'btn-outline'}" id="btn-subj-bad" style="flex:1;${subjMarkState === 'prev_bad' ? 'border-color:var(--danger);color:var(--danger);' : ''}">🔥 标记不会（入错题本）</button>
           </div>
         `;
       }
@@ -2513,8 +2540,14 @@
         editingImgId = getLatestDrawingMeta(q.id)?.id || null;
       }
 
-      const initialRec = editingImgId ? await MediaDB.get(editingImgId) : null;
+      let initialRec = editingImgId ? await MediaDB.get(editingImgId) : null;
+      if (editingImgId && !initialRec && isSyncEnabled()) {
+        showToast('☁️ 正在从云端加载上次手写内容...', 2500);
+        await syncWithCloud({ push: false, silent: true });
+        initialRec = await MediaDB.get(editingImgId);
+      }
       if (editingImgId && !initialRec) {
+        showToast('⚠️ 上次手写图暂未加载完成，已为你打开新画布（原图未丢失）', 3200);
         editingImgId = null;
       }
 
@@ -2531,18 +2564,22 @@
                 <strong style="font-size:15px;">✏️ 手写 / 能带图画板</strong>
                 <span class="draw-save-badge ${initialRec ? 'saved' : ''}" id="draw-save-status">${initialRec ? '✓ 已恢复上次作答' : '自动保存已开启'}</span>
               </div>
-              <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                <button class="icon-btn" id="draw-new-page" title="保存当前页并新建一张空白画布">＋ 新建空白页</button>
-                <button class="icon-btn" id="draw-undo">↩ 撤销</button>
+              <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                <button class="icon-btn" id="draw-new-page" title="保存当前页并新建一张空白画布">＋ 新建页</button>
+                <button class="icon-btn" id="draw-undo" disabled>↩ 撤销</button>
+                <button class="icon-btn" id="draw-redo" disabled>↪ 重做</button>
                 <button class="icon-btn" id="draw-clear">🗑 清空</button>
                 <button class="icon-btn" id="draw-close">✕ 关闭</button>
               </div>
             </div>
-            <div class="draw-q-preview" id="draw-q-preview">
-              <div class="draw-q-preview-text" id="draw-q-preview-text"><strong>题目：</strong>${previewHtml}</div>
-              <div class="draw-q-preview-actions">
-                <button class="draw-q-mini-btn" id="draw-preview-toggle" style="display:none">展开</button>
-                ${previewImgUrl ? `<button class="draw-q-mini-btn" id="draw-preview-img" title="点击放大查看原题图">🖼️ 原题图</button>` : ''}
+            <div class="draw-q-preview-anchor">
+              <div class="draw-q-preview" id="draw-q-preview">
+                <div class="draw-q-preview-text" id="draw-q-preview-text"><strong>题目：</strong>${previewHtml}</div>
+                <div class="draw-q-preview-actions">
+                  <button class="draw-q-mini-btn" id="draw-preview-toggle" style="display:none">展开</button>
+                  <button class="draw-q-mini-btn" id="draw-preview-collapse" title="收起题目给画板腾出更多空间">收起</button>
+                  ${previewImgUrl ? `<button class="draw-q-mini-btn" id="draw-preview-img" title="点击放大查看原题图">🖼️ 原题图</button>` : ''}
+                </div>
               </div>
             </div>
             <div class="draw-toolbar">
@@ -2581,6 +2618,7 @@
       const previewBox = document.getElementById('draw-q-preview');
       const previewTextEl = document.getElementById('draw-q-preview-text');
       const previewToggleBtn = document.getElementById('draw-preview-toggle');
+      const previewCollapseBtn = document.getElementById('draw-preview-collapse');
       const previewImgBtn = document.getElementById('draw-preview-img');
       if (previewToggleBtn && previewTextEl) {
         requestAnimationFrame(() => {
@@ -2589,8 +2627,19 @@
           }
         });
         previewToggleBtn.onclick = () => {
+          previewBox.classList.remove('collapsed');
+          if (previewCollapseBtn) previewCollapseBtn.textContent = '收起';
           const exp = previewBox.classList.toggle('expanded');
-          previewToggleBtn.textContent = exp ? '收起' : '展开';
+          previewToggleBtn.textContent = exp ? '还原' : '展开';
+        };
+      }
+      if (previewCollapseBtn && previewBox) {
+        previewCollapseBtn.onclick = () => {
+          previewBox.classList.remove('expanded');
+          if (previewToggleBtn) previewToggleBtn.textContent = '展开';
+          const isCol = previewBox.classList.toggle('collapsed');
+          previewCollapseBtn.textContent = isCol ? '显示题目' : '收起';
+          requestAnimationFrame(() => syncCanvasSize());
         };
       }
       if (previewImgBtn && previewImgUrl) {
@@ -2609,6 +2658,8 @@
       const previewCtx = previewCanvas.getContext('2d');
       const hintEl = document.getElementById('draw-foot-hint');
       const statusEl = document.getElementById('draw-save-status');
+      const undoBtn = document.getElementById('draw-undo');
+      const redoBtn = document.getElementById('draw-redo');
 
       function setSaveStatus(cls, text) {
         if (!statusEl) return;
@@ -2623,9 +2674,15 @@
       let cssH = 460;
       let dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-      // Vector stroke history + optional legacy raster base image
+      // Vector stroke history + redo stack + optional legacy raster base image
       const strokes = [];
+      const redoStack = [];
       let baseImage = null;
+
+      function updateUndoRedoButtons() {
+        if (undoBtn) undoBtn.disabled = strokes.length === 0;
+        if (redoBtn) redoBtn.disabled = redoStack.length === 0;
+      }
       let currentStroke = null;
       let activePointerId = null;
       let activePointerType = null;
@@ -2738,14 +2795,39 @@
         previewCtx.restore();
       }
 
+      function getStrokesMaxBounds() {
+        let maxX = 0;
+        let maxY = 0;
+        for (const s of getActiveStrokes()) {
+          if (s.tool === 'line' || s.tool === 'dashed') {
+            maxX = Math.max(maxX, s.x0 || 0, s.x1 || 0);
+            maxY = Math.max(maxY, s.y0 || 0, s.y1 || 0);
+          } else if (s.pts) {
+            for (const p of s.pts) {
+              if (p.x > maxX) maxX = p.x;
+              if (p.y > maxY) maxY = p.y;
+            }
+          }
+        }
+        return { maxX, maxY };
+      }
+
       function syncCanvasSize() {
         const rect = stage.getBoundingClientRect();
         const w = Math.max(240, Math.round(rect.width || 800));
-        const h = Math.max(240, Math.round(rect.height || 460));
+        const h = Math.max(200, Math.round(rect.height || 460));
         dpr = Math.min(window.devicePixelRatio || 1, 2);
         const bw = Math.round(w * dpr);
         const bh = Math.round(h * dpr);
         if (canvas.width !== bw || canvas.height !== bh) {
+          if (strokes.length > 0) {
+            const { maxX, maxY } = getStrokesMaxBounds();
+            if (maxX > w - 8 || maxY > h - 8) {
+              const fitted = cloneAndFitStrokes(strokes, Math.max(maxX + 12, cssW), Math.max(maxY + 12, cssH), w, h);
+              strokes.length = 0;
+              strokes.push(...fitted);
+            }
+          }
           cssW = w;
           cssH = h;
           canvas.width = bw;
@@ -2904,7 +2986,20 @@
         };
         img.src = initialRec.dataUrl;
       }
+      updateUndoRedoButtons();
       requestAnimationFrame(() => syncCanvasSize());
+
+      // Gently snap straight/dashed lines within ±5° of horizontal or vertical for crisp energy-band levels
+      function snapLineEndpoint(x0, y0, x1, y1) {
+        const dx = x1 - x0;
+        const dy = y1 - y0;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 24) return { x: x1, y: y1 };
+        const tan5 = 0.0875;
+        if (Math.abs(dy) <= Math.abs(dx) * tan5) return { x: x1, y: y0 };
+        if (Math.abs(dx) <= Math.abs(dy) * tan5) return { x: x0, y: y1 };
+        return { x: x1, y: y1 };
+      }
 
       function getPtFromEvent(e) {
         const rect = cachedRect || canvas.getBoundingClientRect();
@@ -2979,7 +3074,8 @@
             drawIncrementalSegment(currentStroke, prevIdx);
           }
         } else {
-          const pt = getPtFromEvent(evList[evList.length - 1]);
+          const rawPt = getPtFromEvent(evList[evList.length - 1]);
+          const pt = snapLineEndpoint(currentStroke.x0, currentStroke.y0, rawPt.x, rawPt.y);
           currentStroke.x1 = pt.x;
           currentStroke.y1 = pt.y;
           clearPreview();
@@ -2998,7 +3094,8 @@
 
         if (s.tool === 'line' || s.tool === 'dashed') {
           if (e && typeof e.clientX === 'number') {
-            const pt = getPtFromEvent(e);
+            const rawPt = getPtFromEvent(e);
+            const pt = snapLineEndpoint(s.x0, s.y0, rawPt.x, rawPt.y);
             s.x1 = pt.x;
             s.y1 = pt.y;
           }
@@ -3029,6 +3126,8 @@
           }
         }
         strokes.push(s);
+        redoStack.length = 0;
+        updateUndoRedoButtons();
         scheduleAutoSave();
       }
 
@@ -3068,6 +3167,10 @@
           return;
         }
 
+        if (previewBox && previewBox.classList.contains('expanded')) {
+          previewBox.classList.remove('expanded');
+          if (previewToggleBtn) previewToggleBtn.textContent = '展开';
+        }
         if (e.cancelable) e.preventDefault();
         startStroke(e);
       });
@@ -3154,13 +3257,23 @@
       };
       document.getElementById('draw-undo').onclick = () => {
         if (!strokes.length) return;
-        strokes.pop();
+        redoStack.push(strokes.pop());
+        updateUndoRedoButtons();
+        replayAllStrokes();
+        scheduleAutoSave();
+      };
+      document.getElementById('draw-redo').onclick = () => {
+        if (!redoStack.length) return;
+        strokes.push(redoStack.pop());
+        updateUndoRedoButtons();
         replayAllStrokes();
         scheduleAutoSave();
       };
       document.getElementById('draw-clear').onclick = () => {
         if (!hasVisibleInk() && !getActiveStrokes().length) return;
         strokes.push({ type: 'clear' });
+        redoStack.length = 0;
+        updateUndoRedoButtons();
         replayAllStrokes();
         scheduleAutoSave();
       };
@@ -3171,7 +3284,9 @@
         editingImgId = null;
         baseImage = null;
         strokes.length = 0;
+        redoStack.length = 0;
         dirty = false;
+        updateUndoRedoButtons();
         clearPreview();
         replayAllStrokes();
         setSaveStatus('', '新建空白页 · 自动保存已开启');
@@ -3393,9 +3508,24 @@
         };
       }
 
-      document.getElementById('btn-copy-bak').onclick = () => {
-        navigator.clipboard?.writeText(document.getElementById('bak-text').value);
-        alert('已复制备份码！');
+      document.getElementById('btn-copy-bak').onclick = async () => {
+        const el = document.getElementById('bak-text');
+        const val = el?.value || '';
+        try {
+          if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(val);
+            showToast('✅ 已复制备份码！', 2200);
+            return;
+          }
+        } catch {}
+        try {
+          el.focus();
+          el.select();
+          document.execCommand('copy');
+          showToast('✅ 已复制备份码！', 2200);
+        } catch {
+          alert('请手动全选文本框内容复制。');
+        }
       };
       document.getElementById('btn-import-bak').onclick = () => {
         try {
@@ -3724,9 +3854,23 @@
       const md = document.getElementById('modal-root');
       if (e.key === 'Escape') {
         if (lb && lb.innerHTML) { lb.innerHTML = ''; return; }
+        const drawClose = document.getElementById('draw-close');
+        if (drawClose) { drawClose.click(); return; }
         if (md && md.innerHTML) { md.innerHTML = ''; return; }
       }
-      if ((lb && lb.innerHTML) || (md && md.innerHTML)) return;
+      if ((lb && lb.innerHTML) || (md && md.innerHTML)) {
+        if (document.getElementById('draw-canvas') && (e.ctrlKey || e.metaKey)) {
+          const k = e.key.toLowerCase();
+          if (k === 'z' && !e.shiftKey) {
+            e.preventDefault();
+            document.getElementById('draw-undo')?.click();
+          } else if (k === 'y' || (k === 'z' && e.shiftKey)) {
+            e.preventDefault();
+            document.getElementById('draw-redo')?.click();
+          }
+        }
+        return;
+      }
       if (view !== 'quiz') return;
       if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
       if (e.key === 'ArrowLeft' && session.idx > 0) {
