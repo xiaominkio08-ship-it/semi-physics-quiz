@@ -347,6 +347,13 @@
       background: rgba(15, 23, 42, 0.72); color: #fff;
       font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 6px;
     }
+    .subj-img-edit-btn {
+      width: 100%; padding: 7px 8px; font-size: 12px; font-weight: 700;
+      color: var(--primary); background: var(--primary-soft);
+      border-top: 1px solid var(--border); text-align: center;
+      transition: background 0.12s;
+    }
+    .subj-img-edit-btn:hover { background: var(--primary); color: #fff; }
     .subj-img-actions {
       display: grid; grid-template-columns: repeat(4, 1fr);
       border-top: 1px solid var(--border); background: var(--surface);
@@ -408,10 +415,38 @@
       padding: 10px 14px; border-bottom: 1px solid var(--border);
       display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
     }
+    .draw-save-badge {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 2px 8px; border-radius: 99px; font-size: 11.5px; font-weight: 700;
+      background: var(--surface-2); color: var(--text-muted); border: 1px solid var(--border);
+    }
+    .draw-save-badge.saved {
+      background: var(--success-soft); color: var(--success); border-color: transparent;
+    }
+    .draw-save-badge.saving {
+      background: var(--primary-soft); color: var(--primary); border-color: transparent;
+    }
     .draw-q-preview {
-      padding: 7px 14px; font-size: 12.5px; color: var(--text-muted);
+      padding: 8px 14px; font-size: 13px; color: var(--text);
       background: var(--surface-2); border-bottom: 1px solid var(--border);
-      max-height: 64px; overflow-y: auto; line-height: 1.45;
+      display: flex; align-items: flex-start; gap: 8px; line-height: 1.55;
+    }
+    .draw-q-preview-text {
+      flex: 1; min-width: 0; max-height: 68px; overflow-y: auto;
+      word-break: break-word;
+    }
+    .draw-q-preview.expanded .draw-q-preview-text {
+      max-height: 200px;
+    }
+    .draw-q-preview-text .katex { font-size: 1em; }
+    .draw-q-preview-text sub, .draw-q-preview-text sup { font-size: 0.78em; line-height: 0; }
+    .draw-q-preview-actions {
+      display: flex; flex-direction: column; gap: 4px; flex-shrink: 0;
+    }
+    .draw-q-mini-btn {
+      padding: 3px 8px; border-radius: 6px; font-size: 11.5px; font-weight: 600;
+      border: 1px solid var(--border); background: var(--surface); color: var(--primary);
+      white-space: nowrap;
     }
     .draw-toolbar {
       padding: 8px 12px; border-bottom: 1px solid var(--border);
@@ -885,6 +920,34 @@
       await MediaDB.put({ id, dataUrl, updatedAt: now });
       saveStore({ sync: true });
       refreshSubjGalleryInPlace(qId);
+      return id;
+    }
+
+    function getLatestDrawingMeta(qId) {
+      const draws = getQuestionImagesMeta(qId).filter((m) => m.kind === 'draw');
+      if (!draws.length) return null;
+      draws.sort((a, b) => Number(b.updatedAt || b.addedAt || 0) - Number(a.updatedAt || a.addedAt || 0));
+      return draws[0];
+    }
+
+    async function upsertSubjDrawing(qId, { imgId = null, dataUrl, drawData = null, sync = true }) {
+      const now = Date.now();
+      if (!store.subjImgMeta) store.subjImgMeta = {};
+      let id = imgId && store.subjImgMeta[imgId] ? imgId : null;
+      if (id) {
+        store.subjImgMeta[id].updatedAt = now;
+        store.subjImgMeta[id].kind = 'draw';
+      } else {
+        id = genImgId();
+        const gistFile = `subj_${id}.b64`;
+        store.subjImgMeta[id] = { id, qId, addedAt: now, updatedAt: now, kind: 'draw', gistFile };
+      }
+      const rec = { id, dataUrl, updatedAt: now };
+      if (drawData) rec.drawData = drawData;
+      await MediaDB.put(rec);
+      saveStore({ sync });
+      refreshSubjGalleryInPlace(qId);
+      return id;
     }
 
     async function rotateSubjImage(imgId) {
@@ -995,12 +1058,16 @@
         const thumbHtml = rec?.dataUrl
           ? `<img class="subj-img-thumb" src="${rec.dataUrl}" alt="我的作答图" onclick="window.__openLightboxUrl('${m.id}')" />`
           : `<div style="font-size:12px;color:var(--text-muted);padding:12px;text-align:center;">☁️ 加载中...</div>`;
+        const editBtnHtml = m.kind === 'draw'
+          ? `<button class="subj-img-edit-btn" data-img-act="edit" data-img-id="${escapeHtml(m.id)}" title="重新打开画板继续书写或修改">✏️ 继续在这页写</button>`
+          : '';
         return `
           <div class="subj-img-card" data-img-id="${escapeHtml(m.id)}">
             <div class="subj-img-thumb-wrap">
               ${thumbHtml}
               <span class="subj-img-tag">${tag}</span>
             </div>
+            ${editBtnHtml}
             <div class="subj-img-actions">
               <button class="subj-img-btn" data-img-act="rotate" data-img-id="${escapeHtml(m.id)}" title="顺时针旋转90°">↻ 旋转</button>
               <button class="subj-img-btn" data-img-act="copy" data-img-id="${escapeHtml(m.id)}" title="复制图片贴到Gemini">📋 复制</button>
@@ -1020,7 +1087,10 @@
           e.stopPropagation();
           const act = btn.dataset.imgAct;
           const id = btn.dataset.imgId;
-          if (act === 'rotate') rotateSubjImage(id);
+          if (act === 'edit') {
+            const curQ = view === 'quiz' && session ? session.questions[session.idx] : null;
+            if (curQ) openDrawingPad(curQ, id);
+          } else if (act === 'rotate') rotateSubjImage(id);
           else if (act === 'copy') copySubjImage(id);
           else if (act === 'save') downloadSubjImage(id);
           else if (act === 'del') deleteSubjImage(id);
@@ -1033,9 +1103,14 @@
       const curQ = session.questions[session.idx];
       if (!curQ || curQ.id !== qId) return;
       const wrap = document.getElementById('subj-gallery-wrap');
-      if (!wrap) return;
-      wrap.innerHTML = renderSubjGalleryHtml(qId);
-      bindSubjGalleryEvents(wrap);
+      if (wrap) {
+        wrap.innerHTML = renderSubjGalleryHtml(qId);
+        bindSubjGalleryEvents(wrap);
+      }
+      const drawBtn = document.getElementById('btn-subj-draw');
+      if (drawBtn) {
+        drawBtn.textContent = getLatestDrawingMeta(qId) ? '✏️ 继续手写' : '✏️ 手写画板';
+      }
     }
 
     async function ensureQuestionImagesLoaded(qId) {
@@ -1425,31 +1500,70 @@
         let pulledNewImgForCurrent = false;
         const curQId = view === 'quiz' && session ? session.questions[session.idx]?.id : '';
 
-        // 1a. Pull missing/newer images from Gist; queue local-only/newer images for push
+        // 1a. Pull missing/newer images (+ editable vector stroke data) from Gist; queue local-only/newer for push
+        async function readGistFileText(rf) {
+          if (!rf) return '';
+          if (!rf.truncated && rf.content) return rf.content;
+          if (rf.raw_url) {
+            try {
+              const rawRes = await fetch(rf.raw_url, { cache: 'no-store' });
+              if (rawRes.ok) return await rawRes.text();
+            } catch {}
+          }
+          return '';
+        }
+
         for (const [imgId, meta] of Object.entries(merged.subjImgMeta || {})) {
           const fname = meta.gistFile || `subj_${imgId}.b64`;
+          const drawFname = `subj_${imgId}.draw.json`;
           const remoteFile = gistFiles[fname];
+          const remoteDrawFile = gistFiles[drawFname];
           const remoteMeta = remoteData?.subjImgMeta?.[imgId];
           const remoteMetaTs = Number(remoteMeta?.updatedAt || remoteMeta?.addedAt || 0);
           const localRec = await MediaDB.get(imgId);
           const localTs = Number(localRec?.updatedAt || 0);
 
           if ((!localRec || remoteMetaTs > localTs) && remoteFile) {
-            let content = '';
-            if (!remoteFile.truncated && remoteFile.content) {
-              content = remoteFile.content;
-            } else if (remoteFile.raw_url) {
-              try {
-                const rawRes = await fetch(remoteFile.raw_url, { cache: 'no-store' });
-                if (rawRes.ok) content = await rawRes.text();
-              } catch {}
-            }
+            const content = await readGistFileText(remoteFile);
             if (content && content.startsWith('data:image/')) {
-              await MediaDB.put({ id: imgId, dataUrl: content, updatedAt: meta.updatedAt || Date.now() });
+              const recToPut = { id: imgId, dataUrl: content, updatedAt: meta.updatedAt || Date.now() };
+              if (remoteDrawFile) {
+                const drawTxt = await readGistFileText(remoteDrawFile);
+                if (drawTxt) {
+                  try {
+                    const parsedDraw = JSON.parse(drawTxt);
+                    if (parsedDraw && Array.isArray(parsedDraw.strokes)) recToPut.drawData = parsedDraw;
+                  } catch {}
+                }
+              }
+              await MediaDB.put(recToPut);
               if (meta.qId === curQId) pulledNewImgForCurrent = true;
+            }
+          } else if (localRec?.dataUrl && !localRec.drawData && remoteDrawFile && remoteMetaTs >= localTs) {
+            const drawTxt = await readGistFileText(remoteDrawFile);
+            if (drawTxt) {
+              try {
+                const parsedDraw = JSON.parse(drawTxt);
+                if (parsedDraw && Array.isArray(parsedDraw.strokes)) {
+                  await MediaDB.put({ ...localRec, drawData: parsedDraw });
+                }
+              } catch {}
             }
           } else if (localRec?.dataUrl && (!remoteFile || meta.updatedAt > remoteMetaTs)) {
             patchFiles[fname] = { content: localRec.dataUrl };
+            if (localRec.drawData && Array.isArray(localRec.drawData.strokes)) {
+              const drawJson = JSON.stringify(localRec.drawData);
+              if (drawJson.length <= 350000) {
+                patchFiles[drawFname] = { content: drawJson };
+              }
+            } else if (remoteDrawFile) {
+              patchFiles[drawFname] = null;
+            }
+          } else if (localRec?.drawData && Array.isArray(localRec.drawData.strokes) && remoteFile && !remoteDrawFile) {
+            const drawJson = JSON.stringify(localRec.drawData);
+            if (drawJson.length <= 350000) {
+              patchFiles[drawFname] = { content: drawJson };
+            }
           }
         }
 
@@ -1460,8 +1574,8 @@
           }
         }
         for (const fname of Object.keys(gistFiles)) {
-          if (fname.startsWith('subj_') && fname.endsWith('.b64')) {
-            const imgId = fname.slice(5, -4);
+          if (fname.startsWith('subj_') && (fname.endsWith('.b64') || fname.endsWith('.draw.json'))) {
+            const imgId = fname.endsWith('.draw.json') ? fname.slice(5, -10) : fname.slice(5, -4);
             if (!merged.subjImgMeta[imgId]) {
               patchFiles[fname] = null;
             }
@@ -1651,6 +1765,53 @@
         return s;
       });
       return htmlParts.join('');
+    }
+
+    function formatPlainMathText(raw) {
+      let s = escapeHtml(String(raw || '').trim());
+      // Explicit braced/parenthesized subscripts & superscripts
+      s = s.replace(/_\(([^)]+)\)/g, '<sub>$1</sub>');
+      s = s.replace(/\^\(([^)]+)\)/g, '<sup>$1</sup>');
+      s = s.replace(/_\{([^}]+)\}/g, '<sub>$1</sub>');
+      s = s.replace(/\^\{([^}]+)\}/g, '<sup>$1</sup>');
+      // Unbraced superscripts: 10^-3, 10^22, cm^-3, cm^2, s^-1, m^2, p^+n, E_F^n, E_F^p
+      s = s.replace(/\^([+-]?\d+|\+|-|\*)/g, '<sup>$1</sup>');
+      s = s.replace(/\^([np])(?![A-Za-z0-9])/g, '<sup>$1</sup>');
+      // Unbraced subscripts: μ_n, μ_p, N_A, N_D, n_i, n_0, k_0, E_Fn, V_BR, J_p扩, etc.
+      s = s.replace(/([A-Za-z\u0370-\u03FF])_([pn][扩漂]|[A-Za-z0-9]{1,3})(?![A-Za-z0-9_])/g, '$1<sub>$2</sub>');
+      s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+      s = s.replace(/\n/g, '<br/>');
+      return s;
+    }
+
+    function getQuestionPreviewImage(q) {
+      if (q.slideImg) return q.slideImg;
+      const bodyStr = String(q.body || '');
+      const imgs = [...bodyStr.matchAll(/!\[图片\]\(([^)]+)\)/g)].map((m) => m[1]);
+      if (!imgs.length) return '';
+      const textWithoutImgs = bodyStr.replace(/!\[图片\]\([^)]+\)/g, '').trim();
+      // Only show "看原题图" when body is an image-only question or contains a large diagram (last image)
+      if (!textWithoutImgs || textWithoutImgs.length < 24 || imgs.length === 1) return imgs[imgs.length - 1];
+      return '';
+    }
+
+    function renderDrawQuestionPreview(q) {
+      const bodyStr = String(q.body || '').trim();
+      const plainStr = String(q.plainQuestion || '').trim();
+      const bodyHasImg = /!\[图片\]\([^)]+\)/.test(bodyStr);
+      const bodyHasTex = /\$[^$\n]+\$/.test(bodyStr);
+      const bodyPlainLen = bodyStr.replace(/\$[^$\n]+\$/g, 'x').replace(/\s+/g, '').length;
+      const plainCleanLen = plainStr.replace(/\s+/g, '').length;
+      if (bodyStr && !bodyHasImg && bodyHasTex && (!plainStr || bodyPlainLen >= plainCleanLen * 0.72)) {
+        return renderRichText(bodyStr);
+      }
+      if (plainStr) {
+        return formatPlainMathText(plainStr);
+      }
+      if (bodyStr) {
+        return renderRichText(bodyStr);
+      }
+      return escapeHtml(q.lessonTitle || '在下方手写或画图作答');
     }
 
     window.__classifyImg = function (img) {
@@ -2129,11 +2290,12 @@
           refInnerHtml = `<div class="ref-box">${ptsHtml}${svgHtml}${solHtml}${remarkHtml}</div>`;
         }
 
+        const hasExistingDraw = !!getLatestDrawingMeta(q.id);
         interactiveHtml = `
           <div class="subj-work-box">
             <div class="subj-toolbar">
               <button class="btn btn-primary btn-sm" id="btn-subj-upload">📷 拍照 / 传图</button>
-              <button class="btn btn-soft btn-sm" id="btn-subj-draw">✏️ 手写画板</button>
+              <button class="btn btn-soft btn-sm" id="btn-subj-draw">${hasExistingDraw ? '✏️ 继续手写' : '✏️ 手写画板'}</button>
               <button class="btn btn-outline btn-sm" id="btn-subj-gemini">📋 复制给 Gemini</button>
               <input type="file" id="subj-file-input" accept="image/*" multiple style="display:none" />
             </div>
@@ -2340,33 +2502,53 @@
       window.scrollTo(0, 0);
     }
 
-    function openDrawingPad(q) {
+    async function openDrawingPad(q, targetImgId = null) {
       const root = document.getElementById('modal-root');
-      const previewTxt = (q.plainQuestion || q.body || q.lessonTitle || '在下方手写或画图作答')
-        .replace(/!\[图片\]\([^)]+\)/g, '[图]')
-        .replace(/_\(([^)]+)\)/g, '$1')
-        .replace(/\^\(([^)]+)\)/g, '$1')
-        .replace(/\s+/g, ' ')
-        .slice(0, 160);
+      let editingImgId = null;
+      if (targetImgId === '__new__') {
+        editingImgId = null;
+      } else if (targetImgId) {
+        editingImgId = targetImgId;
+      } else {
+        editingImgId = getLatestDrawingMeta(q.id)?.id || null;
+      }
 
+      const initialRec = editingImgId ? await MediaDB.get(editingImgId) : null;
+      if (editingImgId && !initialRec) {
+        editingImgId = null;
+      }
+
+      const previewHtml = renderDrawQuestionPreview(q);
+      const previewImgUrl = getQuestionPreviewImage(q);
       let penOnly = !!store.drawPenOnly;
+      let showGrid = initialRec?.drawData ? initialRec.drawData.showGrid !== false : true;
 
       root.innerHTML = `
         <div class="draw-backdrop" id="draw-backdrop">
           <div class="draw-sheet" onclick="event.stopPropagation()">
             <div class="draw-head">
-              <strong style="font-size:15px;">✏️ 手写 / 能带图画板</strong>
-              <div style="display:flex;gap:6px;">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <strong style="font-size:15px;">✏️ 手写 / 能带图画板</strong>
+                <span class="draw-save-badge ${initialRec ? 'saved' : ''}" id="draw-save-status">${initialRec ? '✓ 已恢复上次作答' : '自动保存已开启'}</span>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="icon-btn" id="draw-new-page" title="保存当前页并新建一张空白画布">＋ 新建空白页</button>
                 <button class="icon-btn" id="draw-undo">↩ 撤销</button>
                 <button class="icon-btn" id="draw-clear">🗑 清空</button>
                 <button class="icon-btn" id="draw-close">✕ 关闭</button>
               </div>
             </div>
-            <div class="draw-q-preview">题目：${escapeHtml(previewTxt)}</div>
+            <div class="draw-q-preview" id="draw-q-preview">
+              <div class="draw-q-preview-text" id="draw-q-preview-text"><strong>题目：</strong>${previewHtml}</div>
+              <div class="draw-q-preview-actions">
+                <button class="draw-q-mini-btn" id="draw-preview-toggle" style="display:none">展开</button>
+                ${previewImgUrl ? `<button class="draw-q-mini-btn" id="draw-preview-img" title="点击放大查看原题图">🖼️ 原题图</button>` : ''}
+              </div>
+            </div>
             <div class="draw-toolbar">
               <button class="draw-tool-btn active" data-dtool="pen">✏️ 自由画笔</button>
               <button class="draw-tool-btn" data-dtool="line">╱ 实直线</button>
-              <button class="draw-tool-btn" data-dtool="dashed">┄ 虚线(E_F/E_D)</button>
+              <button class="draw-tool-btn" data-dtool="dashed">┄ 虚线(E<sub>F</sub>/E<sub>D</sub>)</button>
               <button class="draw-tool-btn" data-dtool="eraser">🧹 橡皮</button>
               <span style="width:1px;height:20px;background:var(--border);margin:0 2px;"></span>
               <button class="draw-color-dot active" data-dcolor="#1e293b" style="background:#1e293b" title="黑色"></button>
@@ -2377,25 +2559,48 @@
               <button class="draw-tool-btn" data-dsize="2">细</button>
               <button class="draw-tool-btn active" data-dsize="3.5">中</button>
               <button class="draw-tool-btn" data-dsize="6.5">粗</button>
-              <button class="draw-tool-btn active" id="draw-grid-btn">▦ 方格纸</button>
+              <button class="draw-tool-btn ${showGrid ? 'active' : ''}" id="draw-grid-btn">▦ 方格纸</button>
               <button class="draw-tool-btn ${penOnly ? 'active' : ''}" id="draw-pen-only-btn" title="开启后只响应手写笔/鼠标，完全防止手掌误触">✋ 仅笔写</button>
             </div>
             <div class="draw-canvas-wrap">
-              <div class="draw-stage with-grid" id="draw-stage">
+              <div class="draw-stage ${showGrid ? 'with-grid' : ''}" id="draw-stage">
                 <canvas id="draw-canvas" class="draw-canvas"></canvas>
                 <canvas id="draw-preview" class="draw-canvas draw-preview-canvas"></canvas>
               </div>
             </div>
             <div class="draw-foot">
-              <span id="draw-foot-hint" style="font-size:12px;color:var(--text-muted);">提示：支持手指/手写笔流畅书写；用平板电容笔时可点「✋ 仅笔写」防手掌误触</span>
+              <span id="draw-foot-hint" style="font-size:12px;color:var(--text-muted);">提示：书写会自动保存，下次打开可接着写；平板用电容笔可点「✋ 仅笔写」防误触</span>
               <div style="display:flex;gap:8px;">
-                <button class="btn btn-outline btn-sm" id="draw-cancel">取消</button>
-                <button class="btn btn-primary btn-sm" id="draw-save">💾 保存为我的作答</button>
+                <button class="btn btn-primary btn-sm" id="draw-save">✓ 保存并关闭</button>
               </div>
             </div>
           </div>
         </div>
       `;
+
+      const previewBox = document.getElementById('draw-q-preview');
+      const previewTextEl = document.getElementById('draw-q-preview-text');
+      const previewToggleBtn = document.getElementById('draw-preview-toggle');
+      const previewImgBtn = document.getElementById('draw-preview-img');
+      if (previewToggleBtn && previewTextEl) {
+        requestAnimationFrame(() => {
+          if (previewTextEl.scrollHeight > previewTextEl.clientHeight + 4) {
+            previewToggleBtn.style.display = 'inline-block';
+          }
+        });
+        previewToggleBtn.onclick = () => {
+          const exp = previewBox.classList.toggle('expanded');
+          previewToggleBtn.textContent = exp ? '收起' : '展开';
+        };
+      }
+      if (previewImgBtn && previewImgUrl) {
+        previewImgBtn.onclick = () => {
+          const lbRoot = document.getElementById('lightbox-root');
+          if (lbRoot) {
+            lbRoot.innerHTML = `<div class="lightbox" onclick="this.parentNode.innerHTML=''"><img src="${escapeHtml(previewImgUrl)}" alt="原题图" /></div>`;
+          }
+        };
+      }
 
       const stage = document.getElementById('draw-stage');
       const canvas = document.getElementById('draw-canvas');
@@ -2403,17 +2608,24 @@
       const ctx = canvas.getContext('2d');
       const previewCtx = previewCanvas.getContext('2d');
       const hintEl = document.getElementById('draw-foot-hint');
+      const statusEl = document.getElementById('draw-save-status');
+
+      function setSaveStatus(cls, text) {
+        if (!statusEl) return;
+        statusEl.className = `draw-save-badge${cls ? ' ' + cls : ''}`;
+        statusEl.textContent = text;
+      }
 
       let tool = 'pen';
       let color = '#1e293b';
       let size = 3.5;
-      let showGrid = true;
       let cssW = 800;
       let cssH = 460;
       let dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-      // Vector stroke history: zero getImageData stalls on pointerdown
+      // Vector stroke history + optional legacy raster base image
       const strokes = [];
+      let baseImage = null;
       let currentStroke = null;
       let activePointerId = null;
       let activePointerType = null;
@@ -2421,6 +2633,12 @@
       let lastPenTime = 0;
       let cachedRect = null;
       let penOnlyHintShownAt = 0;
+
+      // Auto-save state
+      let dirty = false;
+      let autoSaveTimer = null;
+      let saveChain = Promise.resolve();
+      let isClosing = false;
 
       function applyStrokeStyle(targetCtx, s) {
         targetCtx.lineCap = 'round';
@@ -2484,7 +2702,12 @@
         return strokes.slice(startIdx);
       }
 
+      function hasClearAfterBase() {
+        return strokes.some((s) => s.type === 'clear');
+      }
+
       function hasVisibleInk() {
+        if (baseImage && !hasClearAfterBase()) return true;
         return getActiveStrokes().some((s) => s.tool !== 'eraser');
       }
 
@@ -2493,6 +2716,17 @@
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.restore();
+        if (baseImage && !hasClearAfterBase()) {
+          const nw = baseImage.naturalWidth || baseImage.width || cssW;
+          const nh = baseImage.naturalHeight || baseImage.height || cssH;
+          const fit = Math.min(cssW / nw, cssH / nh);
+          const dw = nw * fit;
+          const dh = nh * fit;
+          ctx.save();
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.drawImage(baseImage, 0, 0, dw, dh);
+          ctx.restore();
+        }
         const active = getActiveStrokes();
         for (const s of active) drawSingleStroke(ctx, s);
       }
@@ -2525,7 +2759,151 @@
         cachedRect = rect;
       }
 
+      function cloneAndFitStrokes(rawStrokes, srcW, srcH, dstW, dstH) {
+        const k = (srcW > 0 && srcH > 0) ? Math.min(1, dstW / srcW, dstH / srcH) : 1;
+        const needScale = Math.abs(k - 1) > 0.005;
+        return (rawStrokes || []).map((s) => {
+          if (!s || s.type === 'clear') return { type: 'clear' };
+          if (s.tool === 'line' || s.tool === 'dashed') {
+            return {
+              tool: s.tool,
+              color: s.color || '#1e293b',
+              size: needScale ? Math.max(1, (s.size || 3.5) * k) : (s.size || 3.5),
+              x0: needScale ? s.x0 * k : s.x0,
+              y0: needScale ? s.y0 * k : s.y0,
+              x1: needScale ? s.x1 * k : s.x1,
+              y1: needScale ? s.y1 * k : s.y1,
+            };
+          }
+          return {
+            tool: s.tool || 'pen',
+            color: s.color || '#1e293b',
+            size: needScale ? Math.max(1, (s.size || 3.5) * k) : (s.size || 3.5),
+            pts: (s.pts || []).map((p) => ({
+              x: needScale ? p.x * k : p.x,
+              y: needScale ? p.y * k : p.y,
+            })),
+          };
+        });
+      }
+
+      function round1(v) {
+        return Math.round(v * 10) / 10;
+      }
+
+      function serializeDrawData() {
+        // Legacy raster edits without a full clear bake directly into JPEG dataUrl
+        if (baseImage && !hasClearAfterBase()) return null;
+        const trimmed = strokes.slice(-600).map((s) => {
+          if (!s || s.type === 'clear') return { type: 'clear' };
+          if (s.tool === 'line' || s.tool === 'dashed') {
+            return {
+              tool: s.tool,
+              color: s.color,
+              size: round1(s.size),
+              x0: round1(s.x0),
+              y0: round1(s.y0),
+              x1: round1(s.x1),
+              y1: round1(s.y1),
+            };
+          }
+          return {
+            tool: s.tool,
+            color: s.color,
+            size: round1(s.size),
+            pts: (s.pts || []).map((p) => ({ x: round1(p.x), y: round1(p.y) })),
+          };
+        });
+        return { v: 1, w: cssW, h: cssH, showGrid, strokes: trimmed };
+      }
+
+      function exportCanvasDataUrl() {
+        const outCanvas = document.createElement('canvas');
+        const scale = Math.min(2, 1400 / Math.max(cssW, cssH));
+        outCanvas.width = Math.max(1, Math.round(cssW * scale));
+        outCanvas.height = Math.max(1, Math.round(cssH * scale));
+        const outCtx = outCanvas.getContext('2d');
+        outCtx.fillStyle = '#ffffff';
+        outCtx.fillRect(0, 0, outCanvas.width, outCanvas.height);
+        outCtx.scale(scale, scale);
+        if (showGrid) {
+          outCtx.strokeStyle = '#e5e7eb';
+          outCtx.lineWidth = 1;
+          outCtx.beginPath();
+          for (let x = 28; x < cssW; x += 28) {
+            outCtx.moveTo(x, 0);
+            outCtx.lineTo(x, cssH);
+          }
+          for (let y = 28; y < cssH; y += 28) {
+            outCtx.moveTo(0, y);
+            outCtx.lineTo(cssW, y);
+          }
+          outCtx.stroke();
+        }
+        outCtx.drawImage(canvas, 0, 0, cssW, cssH);
+        let out = outCanvas.toDataURL('image/jpeg', 0.84);
+        if (out.length > 260000) out = outCanvas.toDataURL('image/jpeg', 0.68);
+        return out;
+      }
+
+      function persistNow({ sync = true } = {}) {
+        clearTimeout(autoSaveTimer);
+        autoSaveTimer = null;
+        if (!dirty) return saveChain;
+        if (!hasVisibleInk()) {
+          dirty = false;
+          setSaveStatus('', editingImgId ? '画布已清空（写入新笔迹将更新）' : '自动保存已开启');
+          return saveChain;
+        }
+        const dataUrl = exportCanvasDataUrl();
+        const drawData = serializeDrawData();
+        dirty = false;
+        setSaveStatus('saving', '正在保存…');
+        saveChain = saveChain.then(async () => {
+          editingImgId = await upsertSubjDrawing(q.id, {
+            imgId: editingImgId,
+            dataUrl,
+            drawData,
+            sync,
+          });
+          if (!dirty && document.body.contains(canvas)) {
+            setSaveStatus('saved', '✓ 已自动保存');
+          }
+        }).catch(() => {
+          if (document.body.contains(canvas)) setSaveStatus('', '保存失败，请重试');
+        });
+        return saveChain;
+      }
+
+      function scheduleAutoSave() {
+        dirty = true;
+        setSaveStatus('saving', '自动保存中…');
+        clearTimeout(autoSaveTimer);
+        autoSaveTimer = setTimeout(() => {
+          persistNow({ sync: true });
+        }, 750);
+      }
+
       syncCanvasSize();
+      // Restore previously saved drawing (vector strokes or legacy JPEG base)
+      if (initialRec?.drawData && Array.isArray(initialRec.drawData.strokes)) {
+        strokes.push(...cloneAndFitStrokes(
+          initialRec.drawData.strokes,
+          Number(initialRec.drawData.w || cssW),
+          Number(initialRec.drawData.h || cssH),
+          cssW,
+          cssH
+        ));
+        replayAllStrokes();
+      } else if (initialRec?.dataUrl) {
+        const img = new Image();
+        img.onload = () => {
+          if (!document.body.contains(canvas)) return;
+          baseImage = img;
+          replayAllStrokes();
+        };
+        img.src = initialRec.dataUrl;
+      }
       requestAnimationFrame(() => syncCanvasSize());
 
       function getPtFromEvent(e) {
@@ -2639,7 +3017,6 @@
             }
           }
           if (s.pts.length >= 2) {
-            // Close trailing half-segment cleanly
             const pPrev = s.pts[s.pts.length - 2];
             const pLast = s.pts[s.pts.length - 1];
             ctx.save();
@@ -2652,6 +3029,7 @@
           }
         }
         strokes.push(s);
+        scheduleAutoSave();
       }
 
       // Block Safari/iPadOS/Android native touch gestures & Scribble on first stroke
@@ -2667,7 +3045,6 @@
 
         if (e.pointerType === 'pen') {
           lastPenTime = now;
-          // If palm accidentally started a touch stroke right before the pen tip landed, cancel the palm stroke!
           if (activePointerId !== null && activePointerType === 'touch' && now - activeStrokeStartedAt < 400) {
             activePointerId = null;
             activePointerType = null;
@@ -2685,7 +3062,6 @@
           }
           if (e.isPrimary === false) return;
           if (activePointerId !== null) return;
-          // Ignore accidental palm touches shortly after pen use or very large palm contact patches
           if (lastPenTime > 0 && now - lastPenTime < 750) return;
           if ((e.width || 0) > 36 && (e.height || 0) > 36) return;
         } else if (activePointerId !== null) {
@@ -2698,7 +3074,6 @@
 
       canvas.addEventListener('pointermove', (e) => {
         if (e.pointerType === 'pen') lastPenTime = performance.now();
-        // Auto-recover stylus stroke if OS/browser swallowed pointerdown (prevents "must write twice")
         if (activePointerId === null && e.pointerType === 'pen' && ((e.buttons & 1) || e.pressure > 0)) {
           if (e.cancelable) e.preventDefault();
           startStroke(e);
@@ -2710,9 +3085,12 @@
       });
 
       const cleanupListeners = () => {
+        clearTimeout(autoSaveTimer);
         window.removeEventListener('pointerup', onWindowPointerEnd);
         window.removeEventListener('pointercancel', onWindowPointerEnd);
         window.removeEventListener('resize', onWindowResize);
+        window.removeEventListener('pagehide', onPageLeave);
+        document.removeEventListener('visibilitychange', onVisChange);
       };
       const onWindowPointerEnd = (e) => {
         if (!document.body.contains(canvas)) { cleanupListeners(); return; }
@@ -2722,12 +3100,22 @@
         if (!document.body.contains(canvas)) { cleanupListeners(); return; }
         syncCanvasSize();
       };
+      const onPageLeave = () => {
+        if (!document.body.contains(canvas)) { cleanupListeners(); return; }
+        if (dirty) persistNow({ sync: true });
+      };
+      const onVisChange = () => {
+        if (!document.body.contains(canvas)) { cleanupListeners(); return; }
+        if (document.visibilityState === 'hidden' && dirty) persistNow({ sync: true });
+      };
       canvas.addEventListener('pointerup', finishStroke);
       canvas.addEventListener('pointercancel', finishStroke);
       canvas.addEventListener('lostpointercapture', finishStroke);
       window.addEventListener('pointerup', onWindowPointerEnd);
       window.addEventListener('pointercancel', onWindowPointerEnd);
       window.addEventListener('resize', onWindowResize);
+      window.addEventListener('pagehide', onPageLeave);
+      document.addEventListener('visibilitychange', onVisChange);
 
       root.querySelectorAll('[data-dtool]').forEach((b) => {
         b.onclick = () => {
@@ -2755,6 +3143,7 @@
         showGrid = !showGrid;
         e.currentTarget.classList.toggle('active', showGrid);
         stage.classList.toggle('with-grid', showGrid);
+        if (hasVisibleInk()) scheduleAutoSave();
       };
       document.getElementById('draw-pen-only-btn').onclick = (e) => {
         penOnly = !penOnly;
@@ -2767,57 +3156,49 @@
         if (!strokes.length) return;
         strokes.pop();
         replayAllStrokes();
+        scheduleAutoSave();
       };
       document.getElementById('draw-clear').onclick = () => {
-        if (!getActiveStrokes().length) return;
+        if (!hasVisibleInk() && !getActiveStrokes().length) return;
         strokes.push({ type: 'clear' });
         replayAllStrokes();
+        scheduleAutoSave();
+      };
+      document.getElementById('draw-new-page').onclick = async () => {
+        if (activePointerId !== null) finishStroke();
+        const hadPrev = hasVisibleInk() || !!editingImgId;
+        await persistNow({ sync: true });
+        editingImgId = null;
+        baseImage = null;
+        strokes.length = 0;
+        dirty = false;
+        clearPreview();
+        replayAllStrokes();
+        setSaveStatus('', '新建空白页 · 自动保存已开启');
+        showToast(hadPrev ? '📄 已新建空白画布（上一页已自动保存）' : '📄 当前已是空白画布', 2200);
       };
 
-      const closePad = (force = false) => {
-        if (!force && hasVisibleInk() && !confirm('画板内容还未保存，确定直接关闭吗？')) return;
+      const closePad = async ({ showSavedToast = false } = {}) => {
+        if (isClosing) return;
+        isClosing = true;
+        if (activePointerId !== null) finishStroke();
+        const hadPending = dirty && hasVisibleInk();
+        await persistNow({ sync: true });
         cleanupListeners();
         root.innerHTML = '';
-      };
-      document.getElementById('draw-close').onclick = () => closePad(false);
-      document.getElementById('draw-cancel').onclick = () => closePad(false);
-      document.getElementById('draw-backdrop').onclick = () => {
-        if (!hasVisibleInk()) closePad(true);
+        if (showSavedToast && (hadPending || editingImgId)) {
+          showToast('✅ 手绘作答已保存（下次点开可继续接着写）', 2600);
+        }
       };
 
+      document.getElementById('draw-close').onclick = () => closePad({ showSavedToast: false });
+      document.getElementById('draw-backdrop').onclick = () => closePad({ showSavedToast: false });
       document.getElementById('draw-save').onclick = async () => {
-        if (!hasVisibleInk()) {
-          alert('画板还是空的，先画点内容再保存吧！');
+        if (!hasVisibleInk() && !editingImgId) {
+          showToast('画板还是空的，先画点内容再保存吧！', 2200);
           return;
         }
-        // Composite white background + optional grid + high-res ink canvas for export
-        const outCanvas = document.createElement('canvas');
-        const scale = Math.min(2, 1400 / Math.max(cssW, cssH));
-        outCanvas.width = Math.max(1, Math.round(cssW * scale));
-        outCanvas.height = Math.max(1, Math.round(cssH * scale));
-        const outCtx = outCanvas.getContext('2d');
-        outCtx.fillStyle = '#ffffff';
-        outCtx.fillRect(0, 0, outCanvas.width, outCanvas.height);
-        outCtx.scale(scale, scale);
-        if (showGrid) {
-          outCtx.strokeStyle = '#e5e7eb';
-          outCtx.lineWidth = 1;
-          outCtx.beginPath();
-          for (let x = 28; x < cssW; x += 28) {
-            outCtx.moveTo(x, 0);
-            outCtx.lineTo(x, cssH);
-          }
-          for (let y = 28; y < cssH; y += 28) {
-            outCtx.moveTo(0, y);
-            outCtx.lineTo(cssW, y);
-          }
-          outCtx.stroke();
-        }
-        outCtx.drawImage(canvas, 0, 0, cssW, cssH);
-        const dataUrl = outCanvas.toDataURL('image/jpeg', 0.84);
-        await addSubjImage(q.id, dataUrl, 'draw');
-        closePad(true);
-        showToast('✅ 手绘作答已保存！', 2200);
+        await closePad({ showSavedToast: true });
       };
     }
 
